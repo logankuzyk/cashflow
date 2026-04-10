@@ -1,0 +1,437 @@
+import { FieldValue, type Query } from 'firebase-admin/firestore';
+import { v4 } from 'uuid';
+
+import { AppError } from '@src/api/errors.js';
+import { db } from '@src/config/firebase.js';
+import { createConverter } from '@src/converters/index.js';
+import {
+  type Item,
+  type RawLineItem,
+  type Receipt,
+  type ReceiptStatus,
+  type Transaction,
+  itemDoc,
+  receiptDoc,
+  transactionDoc,
+} from '@src/schemas/index.js';
+import { downloadFile } from '@src/services/drive.service.js';
+import { parseReceipt } from '@src/services/gemini.service.js';
+import { getOAuth2Client } from '@src/services/oauth.service.js';
+
+const itemConverter = createConverter(itemDoc);
+const receiptConverter = createConverter(receiptDoc);
+const transactionConverter = createConverter(transactionDoc);
+
+const MS_PER_DAY = 1000 * 60 * 60 * 24;
+const DATE_WINDOW_DAYS = 3;
+
+function computeMatchScore(receipt: Receipt, transaction: Transaction): number {
+  let score = 0;
+
+  if (receipt.date) {
+    const daysDiff = Math.abs(
+      (receipt.date.getTime() - transaction.date.getTime()) / MS_PER_DAY,
+    );
+    score += 0.35 * Math.max(0, 1 - daysDiff / (DATE_WINDOW_DAYS + 1));
+  }
+
+  if (receipt.total != null) {
+    const diff = Math.abs(
+      Math.abs(receipt.total) - Math.abs(transaction.amount),
+    );
+    const base = Math.abs(receipt.total) || 1;
+    score += 0.45 * Math.max(0, 1 - diff / base);
+  }
+
+  if (receipt.merchant && transaction.merchant) {
+    const rm = receipt.merchant.toLowerCase();
+    const tm = transaction.merchant.toLowerCase();
+    if (rm === tm) {
+      score += 0.2;
+    } else if (rm.includes(tm) || tm.includes(rm)) {
+      score += 0.15;
+    }
+  }
+
+  return Math.round(score * 1000) / 1000;
+}
+
+export async function processReceipt({
+  receiptId,
+  userId,
+}: {
+  receiptId: string;
+  userId: string;
+}): Promise<Receipt> {
+  const receiptRef = db
+    .collection(`users/${userId}/receipts`)
+    .doc(receiptId);
+  const receiptReadRef = receiptRef.withConverter(receiptConverter);
+
+  const snap = await receiptReadRef.get();
+  if (!snap.exists) {
+    throw AppError.notFound(`Receipt ${receiptId} not found`);
+  }
+  const receipt = snap.data()!;
+
+  const oauth2Client = await getOAuth2Client({ userId });
+  const { content, mimeType } = await downloadFile({
+    fileId: receipt.storageUrl,
+    oauth2Client,
+  });
+
+  const extraction = await parseReceipt({
+    fileContent: content.toString('base64'),
+    mimeType,
+  });
+
+  const rawLineItems: RawLineItem[] = extraction.lineItems.map((li) => ({
+    amount: li.totalPrice,
+    description: li.description,
+    quantity: li.quantity,
+    unitPrice: li.unitPrice,
+  }));
+
+  await receiptRef.update({
+    date: extraction.date ? new Date(extraction.date) : null,
+    merchant: extraction.merchant,
+    rawLineItems,
+    total: extraction.total,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  const updatedSnap = await receiptReadRef.get();
+  const updatedReceipt = updatedSnap.data()! as Receipt;
+
+  await matchReceipt({ receipt: updatedReceipt, userId });
+
+  const finalSnap = await receiptReadRef.get();
+  return finalSnap.data()! as Receipt;
+}
+
+export async function matchReceipt({
+  receipt,
+  userId,
+}: {
+  receipt: Receipt;
+  userId: string;
+}): Promise<{ confidence: number; transactionId: string }[]> {
+  const receiptDate = receipt.date;
+  const receiptTotal = receipt.total;
+
+  if (!receiptDate || receiptTotal == null) {
+    return [];
+  }
+
+  const dateFrom = new Date(
+    receiptDate.getTime() - DATE_WINDOW_DAYS * MS_PER_DAY,
+  );
+  const dateTo = new Date(
+    receiptDate.getTime() + DATE_WINDOW_DAYS * MS_PER_DAY,
+  );
+
+  const candidates = await db
+    .collection(`users/${userId}/transactions`)
+    .withConverter(transactionConverter)
+    .where('date', '>=', dateFrom)
+    .where('date', '<=', dateTo)
+    .get();
+
+  const tolerance = Math.abs(receiptTotal) * 0.01;
+  const suggestions: { confidence: number; transactionId: string }[] = [];
+
+  for (const doc of candidates.docs) {
+    const txn = doc.data() as Transaction;
+    const amountDiff = Math.abs(Math.abs(receiptTotal) - Math.abs(txn.amount));
+
+    if (amountDiff > tolerance) {
+      continue;
+    }
+
+    const confidence = computeMatchScore(receipt, txn);
+    suggestions.push({ confidence, transactionId: txn.id });
+  }
+
+  suggestions.sort((a, b) => b.confidence - a.confidence);
+
+  const receiptRef = db
+    .collection(`users/${userId}/receipts`)
+    .doc(receipt.id);
+  const topConfidence =
+    suggestions.length > 0 ? suggestions[0].confidence : 0;
+
+  await receiptRef.update({
+    matchConfidence: topConfidence,
+    suggestedTransactionIds: suggestions.map((s) => s.transactionId),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  return suggestions;
+}
+
+export async function acceptMatch({
+  receiptId,
+  transactionId,
+  userId,
+}: {
+  receiptId: string;
+  transactionId: string;
+  userId: string;
+}): Promise<{ items: Item[]; receipt: Receipt; transaction: Transaction }> {
+  const receiptRef = db
+    .collection(`users/${userId}/receipts`)
+    .doc(receiptId);
+  const receiptSnap = await receiptRef
+    .withConverter(receiptConverter)
+    .get();
+  if (!receiptSnap.exists) {
+    throw AppError.notFound(`Receipt ${receiptId} not found`);
+  }
+  const receipt = receiptSnap.data()!;
+
+  const txnRef = db
+    .collection(`users/${userId}/transactions`)
+    .doc(transactionId);
+  const txnSnap = await txnRef.withConverter(transactionConverter).get();
+  if (!txnSnap.exists) {
+    throw AppError.notFound(`Transaction ${transactionId} not found`);
+  }
+  const transaction = txnSnap.data()!;
+
+  const batch = db.batch();
+  const now = FieldValue.serverTimestamp();
+  const itemsCol = db.collection(`users/${userId}/items`);
+  const itemIds: string[] = [];
+
+  const lineItems = receipt.rawLineItems ?? [];
+
+  for (const lineItem of lineItems) {
+    const itemId = v4();
+    itemIds.push(itemId);
+    batch.set(itemsCol.doc(itemId), {
+      accountId: transaction.accountId,
+      amount: lineItem.amount,
+      categoryId: null,
+      categoryPath: [],
+      createdAt: now,
+      date: transaction.date,
+      description: lineItem.description,
+      quantity: lineItem.quantity,
+      receiptId,
+      transactionId,
+      unitPrice: lineItem.unitPrice,
+      updatedAt: now,
+      userId,
+    });
+  }
+
+  const itemsTotal = lineItems.reduce(
+    (sum, li) => sum + li.amount,
+    0,
+  );
+
+  batch.update(receiptRef, {
+    itemsPromoted: true,
+    matchConfidence: 1,
+    matchedTransactionId: transactionId,
+    status: 'matched',
+    suggestedTransactionIds: [],
+    updatedAt: now,
+  });
+
+  batch.update(txnRef, {
+    itemCount: lineItems.length,
+    itemsTotal,
+    receiptId,
+    updatedAt: now,
+  });
+
+  await batch.commit();
+
+  const [updatedReceiptSnap, updatedTxnSnap] = await Promise.all([
+    receiptRef.withConverter(receiptConverter).get(),
+    txnRef.withConverter(transactionConverter).get(),
+  ]);
+
+  const items = await Promise.all(
+    itemIds.map(async (id) => {
+      const itemSnap = await itemsCol
+        .doc(id)
+        .withConverter(itemConverter)
+        .get();
+      return itemSnap.data()! as Item;
+    }),
+  );
+
+  return {
+    items,
+    receipt: updatedReceiptSnap.data()! as Receipt,
+    transaction: updatedTxnSnap.data()! as Transaction,
+  };
+}
+
+export async function rejectMatch({
+  receiptId,
+  userId,
+}: {
+  receiptId: string;
+  userId: string;
+}): Promise<Receipt> {
+  const receiptRef = db
+    .collection(`users/${userId}/receipts`)
+    .doc(receiptId);
+
+  const snap = await receiptRef.withConverter(receiptConverter).get();
+  if (!snap.exists) {
+    throw AppError.notFound(`Receipt ${receiptId} not found`);
+  }
+
+  await receiptRef.update({
+    matchConfidence: 0,
+    matchedTransactionId: null,
+    status: 'unmatched',
+    suggestedTransactionIds: [],
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  const updatedSnap = await receiptRef
+    .withConverter(receiptConverter)
+    .get();
+  return updatedSnap.data()! as Receipt;
+}
+
+export async function rematch({
+  receiptId,
+  userId,
+}: {
+  receiptId: string;
+  userId: string;
+}): Promise<{ confidence: number; transactionId: string }[]> {
+  const snap = await db
+    .collection(`users/${userId}/receipts`)
+    .doc(receiptId)
+    .withConverter(receiptConverter)
+    .get();
+
+  if (!snap.exists) {
+    throw AppError.notFound(`Receipt ${receiptId} not found`);
+  }
+
+  return matchReceipt({ receipt: snap.data()! as Receipt, userId });
+}
+
+export async function getReceipts({
+  cursor,
+  filters,
+  limit = 50,
+  userId,
+}: {
+  cursor?: string;
+  filters?: {
+    dateFrom?: Date;
+    dateTo?: Date;
+    status?: ReceiptStatus;
+  };
+  limit?: number;
+  userId: string;
+}): Promise<{ data: Receipt[]; nextCursor: string | null }> {
+  const col = db
+    .collection(`users/${userId}/receipts`)
+    .withConverter(receiptConverter);
+
+  let query: Query<Receipt> = col;
+
+  if (filters?.status) {
+    query = query.where('status', '==', filters.status);
+  }
+  if (filters?.dateFrom) {
+    query = query.where('createdAt', '>=', filters.dateFrom);
+  }
+  if (filters?.dateTo) {
+    query = query.where('createdAt', '<=', filters.dateTo);
+  }
+
+  query = query.orderBy('createdAt', 'desc');
+
+  if (cursor) {
+    const cursorSnap = await db
+      .collection(`users/${userId}/receipts`)
+      .doc(cursor)
+      .get();
+    if (cursorSnap.exists) {
+      query = query.startAfter(cursorSnap);
+    }
+  }
+
+  const snapshot = await query.limit(limit + 1).get();
+  const data = snapshot.docs.map((doc) => doc.data());
+  const hasMore = data.length > limit;
+
+  if (hasMore) {
+    data.pop();
+  }
+
+  return {
+    data,
+    nextCursor: hasMore ? data[data.length - 1].id : null,
+  };
+}
+
+export async function getReceiptById({
+  receiptId,
+  userId,
+}: {
+  receiptId: string;
+  userId: string;
+}): Promise<
+  Receipt & {
+    matchedTransaction?: Transaction;
+    suggestedTransactions?: Transaction[];
+  }
+> {
+  const snap = await db
+    .collection(`users/${userId}/receipts`)
+    .doc(receiptId)
+    .withConverter(receiptConverter)
+    .get();
+
+  if (!snap.exists) {
+    throw AppError.notFound(`Receipt ${receiptId} not found`);
+  }
+  const receipt = snap.data()! as Receipt;
+
+  let matchedTransaction: Transaction | undefined;
+  if (receipt.matchedTransactionId) {
+    const txnSnap = await db
+      .collection(`users/${userId}/transactions`)
+      .doc(receipt.matchedTransactionId)
+      .withConverter(transactionConverter)
+      .get();
+    if (txnSnap.exists) {
+      matchedTransaction = txnSnap.data()! as Transaction;
+    }
+  }
+
+  const suggestedIds = receipt.suggestedTransactionIds ?? [];
+  let suggestedTransactions: Transaction[] | undefined;
+  if (suggestedIds.length > 0) {
+    const snaps = await Promise.all(
+      suggestedIds.map((id) =>
+        db
+          .collection(`users/${userId}/transactions`)
+          .doc(id)
+          .withConverter(transactionConverter)
+          .get(),
+      ),
+    );
+    suggestedTransactions = snaps
+      .filter((s) => s.exists)
+      .map((s) => s.data()! as Transaction);
+  }
+
+  return {
+    ...receipt,
+    matchedTransaction,
+    suggestedTransactions,
+  };
+}

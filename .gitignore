@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Build output
+functions/lib/
+
+# Environment
+.env
+.env.local
+functions/.env
+functions/.env.local
+
+# Firebase
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+ui-debug.log
+firestore-debug.log
+pubsub-debug.log
+database-debug.log
+storage-debug.log
+
+# Coverage
+coverage/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.swp
+*.swo
