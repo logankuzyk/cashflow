@@ -7,8 +7,21 @@ functions/lib/
 # Environment
 .env
 .env.local
+app/.env
+app/.env.local
 functions/.env
 functions/.env.local
+
+# Local / deploy secrets (never commit)
+functions/.secret.local
+functions/service-account-key.json
+functions/**/service-account*.json
+
+# Web app build output
+app/dist/
+
+# TypeScript incremental
+*.tsbuildinfo
 
 # Firebase
 .firebase/
