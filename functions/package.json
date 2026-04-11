@@ -6,7 +6,7 @@
     "node": "22"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && tsc-alias",
     "build:watch": "tsc --watch",
     "lint": "eslint src/",
     "lint:fix": "eslint src/ --fix",
@@ -25,7 +25,8 @@
     "firebase-functions": "7.2.3",
     "googleapis": "171.4.0",
     "uuid": "11.1.0",
-    "zod": "3.24.3"
+    "zod": "3.24.3",
+    "zod-to-json-schema": "^3.24.6"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",
@@ -43,6 +44,7 @@
     "eslint-plugin-perfectionist": "^4.0.0",
     "firebase-functions-test": "^3.0.0",
     "supertest": "^7.0.0",
+    "tsc-alias": "^1.8.16",
     "typescript": "^5.7.0",
     "vite-tsconfig-paths": "^6.1.1",
     "vitest": "^3.0.0"

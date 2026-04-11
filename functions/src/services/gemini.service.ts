@@ -3,13 +3,14 @@ import * as logger from 'firebase-functions/logger';
 import type { z } from 'zod';
 
 import { AppError } from '@src/api/errors.js';
+import { buildCategorySuggestionsResponseJsonSchema } from '@src/schemas/gemini-category-response-json.schema.js';
 import {
   geminiBatchCategorySuggestions,
   geminiReceiptExtraction,
   geminiStatementExtraction,
 } from '@src/schemas/index.js';
 
-const GEMINI_MODEL = 'gemini-2.0-flash';
+const GEMINI_MODEL = 'gemini-2.5-flash';
 /** One initial Gemini call plus up to this many backoff retries after JSON/Zod parse failure. */
 const MAX_PARSE_RETRIES = 3;
 const MAX_PARSE_ATTEMPTS = 1 + MAX_PARSE_RETRIES;
@@ -73,10 +74,12 @@ async function sleepMs(ms: number): Promise<void> {
 async function generateAndParseWithRetries<S extends z.ZodTypeAny>({
   contents,
   contextLabel,
+  responseJsonSchema,
   schema,
 }: {
   contents: Parameters<GoogleGenAI['models']['generateContent']>[0]['contents'];
   contextLabel: string;
+  responseJsonSchema?: Record<string, unknown>;
   schema: S;
 }): Promise<z.infer<S>> {
   const generativeModel = getGoogleGenAI().models;
@@ -95,6 +98,9 @@ async function generateAndParseWithRetries<S extends z.ZodTypeAny>({
       const response = await generativeModel.generateContent({
         config: {
           responseMimeType: 'application/json',
+          ...(responseJsonSchema !== undefined
+            ? { responseJsonSchema }
+            : {}),
         },
         contents,
         model: GEMINI_MODEL,
@@ -177,7 +183,9 @@ Extract all posted transactions and return one JSON object:
   ]
 }
 
-Debits reduce the balance; credits increase it. Use ISO dates. Amounts must be positive numbers; use type to indicate direction.`;
+Debits reduce the balance; credits increase it. Use ISO dates. Amounts must be positive numbers; use type to indicate direction.
+
+For bank and cash exports: use debit for withdrawals, purchases, fees, bill payments, pre-authorized debits, and transfers out; use credit for deposits, payroll, refunds, and transfers in.`;
 
 export async function parseReceipt({
   fileContent,
@@ -227,33 +235,31 @@ export async function suggestCategories({
   categories,
   items,
 }: SuggestCategoriesParams) {
-  const categoryLines = categories
-    .map((category) => `- id=${category.id} | name=${category.name} | path=${category.path}`)
-    .join('\n');
-  const itemLines = items
-    .map((item, index) => `- index=${index} | description=${item.description} | amount=${item.amount}`)
-    .join('\n');
+  const allowedCategoryIds = categories.map((category) => category.id);
+  const responseJsonSchema = buildCategorySuggestionsResponseJsonSchema(allowedCategoryIds);
 
-  const prompt = `You categorize personal finance transactions.
+  const inputPayload = {
+    categories: categories.map((category) => ({
+      id: category.id,
+      name: category.name,
+      path: category.path,
+    })),
+    items: items.map((item, index) => ({
+      amount: item.amount,
+      description: item.description,
+      index,
+    })),
+  };
 
-Available categories (pick categoryId from the id values only):
-${categoryLines}
+  const prompt = `You classify personal finance transactions using the user's category list.
 
-Items to classify (use itemIndex matching the index shown):
-${itemLines}
+Input JSON (use each item's "index" as itemIndex in your output):
+${JSON.stringify(inputPayload)}
 
-Return JSON:
-{
-  "suggestions": [
-    {
-      "itemIndex": nonnegative integer matching the item index,
-      "categoryId": string id of the best category, or null if none fit,
-      "confidence": number from 0 to 1
-    }
-  ]
-}
-
-Include one suggestion per item, in any order. Prefer the most specific category whose path matches the transaction.`;
+Rules:
+- Return exactly one suggestion per input item.
+- Prefer the most specific category whose path fits the transaction.
+- Use null for categoryId only when no category is a reasonable match.`;
 
   return generateAndParseWithRetries({
     contents: {
@@ -261,6 +267,7 @@ Include one suggestion per item, in any order. Prefer the most specific category
       role: 'user',
     },
     contextLabel: 'suggestCategories',
+    responseJsonSchema,
     schema: geminiBatchCategorySuggestions,
   });
 }

@@ -137,6 +137,18 @@ describe('gemini.service', () => {
 
       expect(result.suggestions).toHaveLength(1);
       expect(result.suggestions[0].categoryId).toBe('cat-1');
+      expect(mockGenerateContent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          config: expect.objectContaining({
+            responseJsonSchema: expect.objectContaining({
+              properties: expect.objectContaining({
+                suggestions: expect.anything(),
+              }),
+            }),
+            responseMimeType: 'application/json',
+          }),
+        }),
+      );
     });
 
     it('handles empty categories list gracefully', async () => {
@@ -146,6 +158,10 @@ describe('gemini.service', () => {
       const result = await suggestCategories({ categories: [], items: [] });
 
       expect(result.suggestions).toEqual([]);
+      const call = mockGenerateContent.mock.calls[0]?.[0] as {
+        config?: { responseJsonSchema?: Record<string, unknown> };
+      };
+      expect(call?.config?.responseJsonSchema).toBeDefined();
     });
   });
 });

@@ -24,7 +24,10 @@ vi.mock('firebase-functions/logger', () => ({
   warn: vi.fn(),
 }));
 
-import { generateDedupeHash } from '../../../services/transaction.service.js';
+import {
+  amountFromGeminiStatementLine,
+  generateDedupeHash,
+} from '../../../services/transaction.service.js';
 
 describe('transaction.service', () => {
   beforeEach(() => {
@@ -99,6 +102,21 @@ describe('transaction.service', () => {
       const hash2 = generateDedupeHash({ ...base, amount: 20 });
 
       expect(hash1).not.toBe(hash2);
+    });
+
+    it('treats opposite signs as different rows', () => {
+      const base = { accountId: 'acc-1', date: '2025-01-01', description: 'Transfer' };
+
+      expect(generateDedupeHash({ ...base, amount: 100 })).not.toBe(
+        generateDedupeHash({ ...base, amount: -100 }),
+      );
+    });
+  });
+
+  describe('amountFromGeminiStatementLine', () => {
+    it('returns negative for debits and positive for credits', () => {
+      expect(amountFromGeminiStatementLine({ amount: 10, type: 'debit' })).toBe(-10);
+      expect(amountFromGeminiStatementLine({ amount: 10, type: 'credit' })).toBe(10);
     });
   });
 

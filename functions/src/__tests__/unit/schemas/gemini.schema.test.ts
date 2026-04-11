@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { buildCategorySuggestionsResponseJsonSchema } from '../../../schemas/gemini-category-response-json.schema.js';
 import {
   geminiBatchCategorySuggestions,
   geminiReceiptExtraction,
@@ -195,5 +196,39 @@ describe('geminiBatchCategorySuggestions', () => {
         suggestions: [{ categoryId: 'cat-1', confidence: 0.5, itemIndex: -1 }],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('buildCategorySuggestionsResponseJsonSchema', () => {
+  it('restricts categoryId to null or an allowed id', () => {
+    const schema = buildCategorySuggestionsResponseJsonSchema(['a', 'b']);
+    const properties = schema.properties as Record<string, unknown>;
+    const suggestionList = properties.suggestions as Record<string, unknown>;
+    const items = suggestionList.items as Record<string, unknown>;
+    const itemProperties = items.properties as Record<string, unknown>;
+    expect(itemProperties.categoryId).toEqual({
+      oneOf: [{ type: 'null' }, { type: 'string', enum: ['a', 'b'] }],
+    });
+  });
+
+  it('uses only null when no categories exist', () => {
+    const schema = buildCategorySuggestionsResponseJsonSchema([]);
+    const properties = schema.properties as Record<string, unknown>;
+    const suggestionList = properties.suggestions as Record<string, unknown>;
+    const items = suggestionList.items as Record<string, unknown>;
+    const itemProperties = items.properties as Record<string, unknown>;
+    expect(itemProperties.categoryId).toEqual({ type: 'null' });
+  });
+
+  it('deduplicates allowed ids for the enum', () => {
+    const schema = buildCategorySuggestionsResponseJsonSchema(['x', 'x']);
+    const properties = schema.properties as Record<string, unknown>;
+    const suggestionList = properties.suggestions as Record<string, unknown>;
+    const items = suggestionList.items as Record<string, unknown>;
+    const itemProperties = items.properties as Record<string, unknown>;
+    const categoryId = itemProperties.categoryId as {
+      oneOf: [{ type: 'null' }, { type: 'string'; enum: string[] }];
+    };
+    expect(categoryId.oneOf[1].enum).toEqual(['x']);
   });
 });

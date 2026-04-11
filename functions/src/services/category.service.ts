@@ -301,6 +301,20 @@ export async function createCategory({
   return created as Category;
 }
 
+export async function getCategoriesForSuggestionPrompt(userId: string): Promise<{
+  byId: Map<string, Category>;
+  forGemini: { id: string; name: string; path: string }[];
+}> {
+  const categories = await fetchCategoriesForUser(userId);
+  const byId = categoryMapById(categories);
+  const forGemini = categories.map((cat) => ({
+    id: cat.id,
+    name: cat.name,
+    path: cat.path.map((pathId) => byId.get(pathId)?.name ?? '?').join(' > '),
+  }));
+  return { byId, forGemini };
+}
+
 export async function getCategories({ userId }: { userId: string }): Promise<CategoryTreeNode[]> {
   const categories = await fetchCategoriesForUser(userId);
   if (categories.length === 0) {

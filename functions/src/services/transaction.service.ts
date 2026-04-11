@@ -552,6 +552,15 @@ export async function getTransactionSummary({
   return rows;
 }
 
+/** Gemini statement lines use a positive amount plus debit/credit; store debits negative and credits positive. */
+export function amountFromGeminiStatementLine(raw: {
+  amount: number;
+  type: 'credit' | 'debit';
+}): number {
+  const magnitude = Math.abs(raw.amount);
+  return raw.type === 'debit' ? -magnitude : magnitude;
+}
+
 export function generateDedupeHash({
   accountId,
   amount,

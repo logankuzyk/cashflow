@@ -6,20 +6,108 @@ import { AppError } from '@src/api/errors.js';
 import { db } from '@src/config/firebase.js';
 import { createConverter } from '@src/converters/index.js';
 import {
+  type Category,
   type Statement,
   type StatementStatus,
   accountDoc,
   statementDoc,
 } from '@src/schemas/index.js';
+import { getCategoriesForSuggestionPrompt } from '@src/services/category.service.js';
 import { downloadFile } from '@src/services/drive.service.js';
-import { parseStatement } from '@src/services/gemini.service.js';
+import { parseStatement, suggestCategories } from '@src/services/gemini.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
-import { generateDedupeHash } from '@src/services/transaction.service.js';
+import {
+  amountFromGeminiStatementLine,
+  generateDedupeHash,
+} from '@src/services/transaction.service.js';
 
 const accountConverter = createConverter(accountDoc);
 const statementConverter = createConverter(statementDoc);
 
 const BATCH_LIMIT = 500;
+const CATEGORY_GEMINI_CHUNK = 40;
+const CATEGORY_GEMINI_MIN_CONFIDENCE = 0.5;
+
+function transactionCategoryNamePath(
+  categoryId: string,
+  categoryById: Map<string, Category>,
+): string[] {
+  const cat = categoryById.get(categoryId);
+  if (cat === undefined) {
+    return [];
+  }
+  return cat.path.map((id) => categoryById.get(id)?.name ?? 'Unknown');
+}
+
+async function applyGeminiCategoriesToNewTransactions({
+  newTransactions,
+  userId,
+}: {
+  newTransactions: { amount: number; description: string; id: string }[];
+  userId: string;
+}): Promise<void> {
+  if (newTransactions.length === 0) {
+    return;
+  }
+  const { byId: categoryById, forGemini: categoryRows } =
+    await getCategoriesForSuggestionPrompt(userId);
+  if (categoryRows.length === 0) {
+    return;
+  }
+  const transactionsCol = db.collection(`users/${userId}/transactions`);
+  const validCategoryIds = new Set(categoryRows.map((row) => row.id));
+
+  for (let i = 0; i < newTransactions.length; i += CATEGORY_GEMINI_CHUNK) {
+    const chunk = newTransactions.slice(i, i + CATEGORY_GEMINI_CHUNK);
+    let suggestions;
+    try {
+      suggestions = await suggestCategories({
+        categories: categoryRows,
+        items: chunk.map((row) => ({
+          amount: row.amount,
+          description: row.description,
+        })),
+      });
+    } catch (error) {
+      logger.warn('statement_category_suggestions_failed', {
+        chunkStart: i,
+        error: error instanceof Error ? error.message : String(error),
+        userId,
+      });
+      continue;
+    }
+
+    let writeBatch = db.batch();
+    let writes = 0;
+    for (const suggestion of suggestions.suggestions) {
+      const row = chunk[suggestion.itemIndex];
+      if (row === undefined) {
+        continue;
+      }
+      if (
+        suggestion.categoryId === null ||
+        suggestion.confidence < CATEGORY_GEMINI_MIN_CONFIDENCE ||
+        !validCategoryIds.has(suggestion.categoryId)
+      ) {
+        continue;
+      }
+      writeBatch.update(transactionsCol.doc(row.id), {
+        categoryId: suggestion.categoryId,
+        categoryPath: transactionCategoryNamePath(suggestion.categoryId, categoryById),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      writes++;
+      if (writes >= BATCH_LIMIT) {
+        await writeBatch.commit();
+        writeBatch = db.batch();
+        writes = 0;
+      }
+    }
+    if (writes > 0) {
+      await writeBatch.commit();
+    }
+  }
+}
 
 export async function processStatement({
   statementId,
@@ -59,7 +147,6 @@ export async function processStatement({
     if (!accountSnap.exists) {
       throw AppError.notFound(`Account ${statement.accountId} not found`);
     }
-    const account = accountSnap.data()!;
 
     const oauth2Client = await getOAuth2Client({ userId });
     const { content, mimeType } = await downloadFile({
@@ -77,16 +164,16 @@ export async function processStatement({
     let batch = db.batch();
     let batchCount = 0;
     let transactionCount = 0;
+    const newTransactions: { amount: number; description: string; id: string }[] = [];
 
     /* eslint-disable no-await-in-loop -- sequential dedupe checks and batch commits */
     for (const raw of extraction.transactions) {
-      const rawAmount = raw.amount;
-      const amount =
-        account.expenseSign === 'positive' ? -rawAmount : rawAmount;
+      const rawAmount = Math.abs(raw.amount);
+      const amount = amountFromGeminiStatementLine(raw);
 
       const dedupeHash = generateDedupeHash({
         accountId: statement.accountId,
-        amount: rawAmount,
+        amount,
         date: raw.date,
         description: raw.description,
       });
@@ -106,7 +193,8 @@ export async function processStatement({
         batchCount = 0;
       }
 
-      batch.set(transactionsCol.doc(v4()), {
+      const transactionId = v4();
+      batch.set(transactionsCol.doc(transactionId), {
         accountId: statement.accountId,
         amount,
         categoryId: null,
@@ -126,6 +214,11 @@ export async function processStatement({
         updatedAt: now,
         userId,
       });
+      newTransactions.push({
+        amount,
+        description: raw.description,
+        id: transactionId,
+      });
       batchCount++;
       transactionCount++;
     }
@@ -134,6 +227,8 @@ export async function processStatement({
     if (batchCount > 0) {
       await batch.commit();
     }
+
+    await applyGeminiCategoriesToNewTransactions({ newTransactions, userId });
 
     const periodEnd = extraction.periodEnd
       ? new Date(extraction.periodEnd)
