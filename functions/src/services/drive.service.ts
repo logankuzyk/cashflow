@@ -19,6 +19,75 @@ function getDrive(oauth2Client: OAuth2Client): DriveClient {
   return google.drive({ auth: oauth2Client, version: 'v3' });
 }
 
+const EXTENSION_TO_MIME: Record<string, string> = {
+  csv: 'text/csv',
+  gif: 'image/gif',
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
+  pdf: 'application/pdf',
+  png: 'image/png',
+  tsv: 'text/tab-separated-values',
+  txt: 'text/plain',
+  webp: 'image/webp',
+};
+
+function normalizeContentType(raw: string | undefined): string {
+  if (raw === undefined || raw === '') {
+    return '';
+  }
+  const base = raw.split(';')[0]?.trim().toLowerCase() ?? '';
+  return base;
+}
+
+function inferMimeFromFileName(fileName: string | undefined): string | undefined {
+  if (fileName === undefined || fileName === '') {
+    return undefined;
+  }
+  const dot = fileName.lastIndexOf('.');
+  if (dot === -1 || dot === fileName.length - 1) {
+    return undefined;
+  }
+  const ext = fileName.slice(dot + 1).toLowerCase();
+  return EXTENSION_TO_MIME[ext];
+}
+
+/** Drive `alt=media` downloads often report `application/octet-stream`; Gemini rejects that for inline data. */
+export function resolveDownloadedMimeType({
+  contentTypeHeader,
+  driveMimeType,
+  fileName,
+}: {
+  contentTypeHeader: string | undefined;
+  driveMimeType: string | undefined;
+  fileName: string | undefined;
+}): string {
+  const metaNorm = normalizeContentType(driveMimeType);
+  const headerNorm = normalizeContentType(contentTypeHeader);
+
+  let mime = '';
+  if (metaNorm !== '' && metaNorm !== 'application/octet-stream') {
+    mime = metaNorm;
+  } else if (headerNorm !== '' && headerNorm !== 'application/octet-stream') {
+    mime = headerNorm;
+  } else if (metaNorm !== '') {
+    mime = metaNorm;
+  } else {
+    mime = headerNorm;
+  }
+
+  if (mime === '' || mime === 'application/octet-stream') {
+    const inferred = inferMimeFromFileName(fileName);
+    if (inferred !== undefined) {
+      mime = inferred;
+    }
+  }
+
+  if (mime === '') {
+    return 'application/octet-stream';
+  }
+  return mime;
+}
+
 function toDriveError(context: string, error: unknown): AppError {
   const message = error instanceof Error ? error.message : String(error);
   logger.error(context, { error });
@@ -146,12 +215,20 @@ export async function downloadFile({
 }): Promise<{ content: Buffer; mimeType: string }> {
   const drive = getDrive(oauth2Client);
   try {
+    const { data: meta } = await drive.files.get({
+      fields: 'mimeType,name',
+      fileId,
+    });
     const { data, headers } = await drive.files.get(
       { alt: 'media', fileId },
       { responseType: 'arraybuffer' },
     );
-    const mimeType =
-      typeof headers['content-type'] === 'string' ? headers['content-type'] : 'application/octet-stream';
+    const headerRaw = typeof headers['content-type'] === 'string' ? headers['content-type'] : undefined;
+    const mimeType = resolveDownloadedMimeType({
+      contentTypeHeader: headerRaw,
+      driveMimeType: meta.mimeType ?? undefined,
+      fileName: meta.name ?? undefined,
+    });
     const content = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
     return { content, mimeType };
   } catch (error) {
