@@ -11,12 +11,36 @@ export const geminiTransactionExtraction = z.object({
 export type GeminiTransactionExtraction = z.infer<typeof geminiTransactionExtraction>;
 
 export const geminiStatementExtraction = z.object({
+  closingBalance: z.number().nullable().default(null),
+  openingBalance: z.number().nullable().default(null),
   periodEnd: z.string().nullable().default(null),
   periodStart: z.string().nullable().default(null),
   transactions: z.array(geminiTransactionExtraction),
 });
 
 export type GeminiStatementExtraction = z.infer<typeof geminiStatementExtraction>;
+
+export const geminiInvestmentHoldingRow = z.object({
+  bookCostTotal: z.number().nullable().default(null),
+  currency: z.string().length(3).optional(),
+  marketValue: z.number().nullable().default(null),
+  quantity: z.number(),
+  symbol: z.string(),
+});
+
+export const geminiInvestmentStatementExtraction = z.object({
+  cashBalance: z.number().nullable().default(null),
+  closingBalance: z.number().nullable().default(null),
+  holdings: z.array(geminiInvestmentHoldingRow).default([]),
+  openingBalance: z.number().nullable().default(null),
+  periodEnd: z.string().nullable().default(null),
+  periodStart: z.string().nullable().default(null),
+  transactions: z.array(geminiTransactionExtraction),
+});
+
+export type GeminiInvestmentStatementExtraction = z.infer<
+  typeof geminiInvestmentStatementExtraction
+>;
 
 export const geminiReceiptExtraction = z.object({
   date: z.string().nullable().default(null),
@@ -31,6 +55,21 @@ export const geminiReceiptExtraction = z.object({
 });
 
 export type GeminiReceiptExtraction = z.infer<typeof geminiReceiptExtraction>;
+
+export const geminiPayStubLine = z.object({
+  amount: z.number(),
+  description: z.string(),
+  kind: z.enum(['deduction', 'income', 'other']),
+});
+
+export const geminiPayStubExtraction = z.object({
+  employer: z.string().default(''),
+  lineItems: z.array(geminiPayStubLine),
+  periodEnd: z.string().nullable().default(null),
+  periodStart: z.string().nullable().default(null),
+});
+
+export type GeminiPayStubExtraction = z.infer<typeof geminiPayStubExtraction>;
 
 export const geminiCategorySuggestion = z.object({
   categoryId: z.string(),

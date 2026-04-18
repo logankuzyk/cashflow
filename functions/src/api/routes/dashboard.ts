@@ -2,9 +2,17 @@ import { Router } from 'express';
 
 import { type AuthenticatedRequest } from '@src/api/middleware/auth.js';
 import { validate } from '@src/api/middleware/validate.js';
-import { dateRangeParams } from '@src/schemas/index.js';
+import {
+  type DashboardSpendingOverTimeQuery,
+  dashboardSpendingOverTimeQuery,
+  dateRangeParams,
+} from '@src/schemas/index.js';
 import { getBudgets, getPeriodBounds } from '@src/services/budget.service.js';
-import { getItems } from '@src/services/item.service.js';
+import {
+  getMonthEndBalanceSeries,
+  getSpendingOverTimeForDashboard,
+} from '@src/services/dashboard.service.js';
+import { getNetWorthForPeriod } from '@src/services/netWorth.service.js';
 import { getTransactions, getTransactionSummary } from '@src/services/transaction.service.js';
 
 const dashboardRouter = Router();
@@ -35,6 +43,9 @@ dashboardRouter.get('/overview', validate(dateRangeParams, 'query'), async (req,
     let draftTransactionCount = 0;
 
     for (const txn of transactions) {
+      if (txn.isTransfer) {
+        continue;
+      }
       if (txn.amount >= 0) {
         totalIncome += txn.amount;
       } else {
@@ -106,7 +117,7 @@ dashboardRouter.get(
 
 dashboardRouter.get(
   '/spending-over-time',
-  validate(dateRangeParams, 'query'),
+  validate(dashboardSpendingOverTimeQuery, 'query'),
   async (req, res, next) => {
     try {
       const { userId } = req as AuthenticatedRequest;
@@ -116,42 +127,21 @@ dashboardRouter.get(
         categoryId,
         dateFrom: qFrom,
         dateTo: qTo,
-      } = req.query as Record<string, unknown>;
+      } = req.query as unknown as DashboardSpendingOverTimeQuery;
       const defaults = defaultMonthRange();
       const dateFrom = (qFrom as Date | undefined) ?? defaults.dateFrom;
       const dateTo = (qTo as Date | undefined) ?? defaults.dateTo;
 
       const groupBy = (bucket as string | undefined) ?? 'day';
 
-      const summary = await getTransactionSummary({
-        params: {
-          accountId: accountId as string | undefined,
-          dateFrom,
-          dateTo,
-          groupBy: groupBy as 'day' | 'week' | 'month',
-        },
+      const series = await getSpendingOverTimeForDashboard({
+        accountId: accountId as string | undefined,
+        categoryId: categoryId as string | undefined,
+        dateFrom,
+        dateTo,
+        groupBy: groupBy as 'day' | 'month' | 'week',
         userId,
       });
-
-      let series = summary;
-      if (categoryId) {
-        const itemResult = await getItems({
-          filters: { categoryId: categoryId as string, dateFrom, dateTo },
-          limit: 10_000,
-          userId,
-        });
-        const itemTotal = itemResult.items.reduce((s, i) => s + Math.abs(i.amount), 0);
-        series = [
-          {
-            groupKey: categoryId as string,
-            groupLabel: categoryId as string,
-            net: -itemTotal,
-            totalExpenses: Math.round(itemTotal * 100) / 100,
-            totalIncome: 0,
-            transactionCount: itemResult.items.length,
-          },
-        ];
-      }
 
       res.json({ data: series });
     } catch (error) {
@@ -159,6 +149,40 @@ dashboardRouter.get(
     }
   },
 );
+
+dashboardRouter.get(
+  '/month-end-balances',
+  validate(dateRangeParams, 'query'),
+  async (req, res, next) => {
+    try {
+      const { userId } = req as AuthenticatedRequest;
+      const { dateFrom: qFrom, dateTo: qTo } = req.query as Record<string, unknown>;
+      const defaults = defaultMonthRange();
+      const dateFrom = (qFrom as Date | undefined) ?? defaults.dateFrom;
+      const dateTo = (qTo as Date | undefined) ?? defaults.dateTo;
+
+      const series = await getMonthEndBalanceSeries({ dateFrom, dateTo, userId });
+      res.json({ data: series });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+dashboardRouter.get('/net-worth', validate(dateRangeParams, 'query'), async (req, res, next) => {
+  try {
+    const { userId } = req as AuthenticatedRequest;
+    const { dateFrom: qFrom, dateTo: qTo } = req.query as Record<string, unknown>;
+    const defaults = defaultMonthRange();
+    const dateFrom = (qFrom as Date | undefined) ?? defaults.dateFrom;
+    const dateTo = (qTo as Date | undefined) ?? defaults.dateTo;
+
+    const data = await getNetWorthForPeriod({ dateFrom, dateTo, userId });
+    res.json({ data });
+  } catch (error) {
+    next(error);
+  }
+});
 
 dashboardRouter.get('/forecast', async (req, res, next) => {
   try {

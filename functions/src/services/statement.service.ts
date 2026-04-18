@@ -1,4 +1,4 @@
-import { FieldValue, type Query } from 'firebase-admin/firestore';
+import { FieldValue, type DocumentReference, type Query } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
 import { v4 } from 'uuid';
 
@@ -7,6 +7,7 @@ import { db } from '@src/config/firebase.js';
 import { createConverter } from '@src/converters/index.js';
 import {
   type Category,
+  type GeminiInvestmentStatementExtraction,
   type Statement,
   type StatementStatus,
   accountDoc,
@@ -14,8 +15,13 @@ import {
 } from '@src/schemas/index.js';
 import { getCategoriesForSuggestionPrompt } from '@src/services/category.service.js';
 import { downloadFile } from '@src/services/drive.service.js';
-import { parseStatement, suggestCategories } from '@src/services/gemini.service.js';
+import {
+  parseInvestmentStatement,
+  parseStatement,
+  suggestCategories,
+} from '@src/services/gemini.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
+import { detectAndLinkTransfers } from '@src/services/transfer.service.js';
 import {
   amountFromGeminiStatementLine,
   generateDedupeHash,
@@ -41,62 +47,27 @@ function transactionCategoryNamePath(
 
 async function applyGeminiCategoriesToNewTransactions({
   newTransactions,
+  stmtReadRef,
   userId,
 }: {
   newTransactions: { amount: number; description: string; id: string }[];
+  stmtReadRef: DocumentReference | undefined;
   userId: string;
 }): Promise<void> {
   if (newTransactions.length === 0) {
     return;
   }
-  const { byId: categoryById, forGemini: categoryRows } =
-    await getCategoriesForSuggestionPrompt(userId);
-  if (categoryRows.length === 0) {
-    return;
-  }
   const transactionsCol = db.collection(`users/${userId}/transactions`);
-  const validCategoryIds = new Set(categoryRows.map((row) => row.id));
 
-  for (let i = 0; i < newTransactions.length; i += CATEGORY_GEMINI_CHUNK) {
-    const chunk = newTransactions.slice(i, i + CATEGORY_GEMINI_CHUNK);
-    let suggestions;
-    try {
-      suggestions = await suggestCategories({
-        categories: categoryRows,
-        items: chunk.map((row) => ({
-          amount: row.amount,
-          description: row.description,
-        })),
-      });
-    } catch (error) {
-      logger.warn('statement_category_suggestions_failed', {
-        chunkStart: i,
-        error: error instanceof Error ? error.message : String(error),
-        userId,
-      });
-      continue;
-    }
-
+  async function finalizeProcessingPhaseIdle(): Promise<void> {
     let writeBatch = db.batch();
     let writes = 0;
-    for (const suggestion of suggestions.suggestions) {
-      const row = chunk[suggestion.itemIndex];
-      if (row === undefined) {
-        continue;
-      }
-      if (
-        suggestion.categoryId === null ||
-        suggestion.confidence < CATEGORY_GEMINI_MIN_CONFIDENCE ||
-        !validCategoryIds.has(suggestion.categoryId)
-      ) {
-        continue;
-      }
+    for (const row of newTransactions) {
       writeBatch.update(transactionsCol.doc(row.id), {
-        categoryId: suggestion.categoryId,
-        categoryPath: transactionCategoryNamePath(suggestion.categoryId, categoryById),
+        processingPhase: 'idle',
         updatedAt: FieldValue.serverTimestamp(),
       });
-      writes++;
+      writes += 1;
       if (writes >= BATCH_LIMIT) {
         await writeBatch.commit();
         writeBatch = db.batch();
@@ -106,6 +77,76 @@ async function applyGeminiCategoriesToNewTransactions({
     if (writes > 0) {
       await writeBatch.commit();
     }
+  }
+
+  const { byId: categoryById, forGemini: categoryRows } =
+    await getCategoriesForSuggestionPrompt(userId);
+  if (categoryRows.length === 0) {
+    await finalizeProcessingPhaseIdle();
+    return;
+  }
+  const validCategoryIds = new Set(categoryRows.map((row) => row.id));
+
+  try {
+    for (let i = 0; i < newTransactions.length; i += CATEGORY_GEMINI_CHUNK) {
+      if (stmtReadRef) {
+        const st = await stmtReadRef.get();
+        if ((st.data() as Statement | undefined)?.processingCancelRequested === true) {
+          throw AppError.conflict('Statement processing was cancelled');
+        }
+      }
+
+      const chunk = newTransactions.slice(i, i + CATEGORY_GEMINI_CHUNK);
+      let suggestions;
+      try {
+        suggestions = await suggestCategories({
+          categories: categoryRows,
+          items: chunk.map((row) => ({
+            amount: row.amount,
+            description: row.description,
+          })),
+        });
+      } catch (error) {
+        logger.warn('statement_category_suggestions_failed', {
+          chunkStart: i,
+          error: error instanceof Error ? error.message : String(error),
+          userId,
+        });
+        continue;
+      }
+
+      let writeBatch = db.batch();
+      let writes = 0;
+      for (const suggestion of suggestions.suggestions) {
+        const row = chunk[suggestion.itemIndex];
+        if (row === undefined) {
+          continue;
+        }
+        if (
+          suggestion.categoryId === null ||
+          suggestion.confidence < CATEGORY_GEMINI_MIN_CONFIDENCE ||
+          !validCategoryIds.has(suggestion.categoryId)
+        ) {
+          continue;
+        }
+        writeBatch.update(transactionsCol.doc(row.id), {
+          categoryId: suggestion.categoryId,
+          categoryPath: transactionCategoryNamePath(suggestion.categoryId, categoryById),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        writes += 1;
+        if (writes >= BATCH_LIMIT) {
+          await writeBatch.commit();
+          writeBatch = db.batch();
+          writes = 0;
+        }
+      }
+      if (writes > 0) {
+        await writeBatch.commit();
+      }
+    }
+  } finally {
+    await finalizeProcessingPhaseIdle();
   }
 }
 
@@ -134,6 +175,7 @@ export async function processStatement({
   }
 
   await stmtRef.update({
+    processingCancelRequested: false,
     status: 'processing',
     updatedAt: FieldValue.serverTimestamp(),
   });
@@ -147,6 +189,7 @@ export async function processStatement({
     if (!accountSnap.exists) {
       throw AppError.notFound(`Account ${statement.accountId} not found`);
     }
+    const account = accountSnap.data()!;
 
     const oauth2Client = await getOAuth2Client({ userId });
     const { content, mimeType } = await downloadFile({
@@ -154,10 +197,18 @@ export async function processStatement({
       oauth2Client,
     });
 
-    const extraction = await parseStatement({
-      fileContent: content.toString('base64'),
-      mimeType,
-    });
+    const fileContent = content.toString('base64');
+    const resolvedMime = mimeType === 'text/csv' ? 'text/plain' : mimeType;
+    const extraction =
+      account.type === 'investment'
+        ? await parseInvestmentStatement({
+            fileContent,
+            mimeType: resolvedMime,
+          })
+        : await parseStatement({
+            fileContent,
+            mimeType: resolvedMime,
+          });
 
     const transactionsCol = db.collection(`users/${userId}/transactions`);
     const now = FieldValue.serverTimestamp();
@@ -199,18 +250,22 @@ export async function processStatement({
         amount,
         categoryId: null,
         categoryPath: [],
+        counterpartTransactionId: null,
         createdAt: now,
         date: new Date(raw.date),
         dedupeHash,
         description: raw.description,
+        isTransfer: false,
         itemCount: 0,
         itemsTotal: null,
         merchant: raw.merchant,
         notes: '',
+        processingPhase: 'classifying',
         rawAmount,
         receiptId: null,
         statementId,
         status: 'draft',
+        transferGroupId: null,
         updatedAt: now,
         userId,
       });
@@ -228,7 +283,16 @@ export async function processStatement({
       await batch.commit();
     }
 
-    await applyGeminiCategoriesToNewTransactions({ newTransactions, userId });
+    await detectAndLinkTransfers({
+      seedTransactionIds: newTransactions.map((row) => row.id),
+      userId,
+    });
+
+    await applyGeminiCategoriesToNewTransactions({
+      newTransactions,
+      stmtReadRef: stmtRef,
+      userId,
+    });
 
     const periodEnd = extraction.periodEnd
       ? new Date(extraction.periodEnd)
@@ -237,8 +301,64 @@ export async function processStatement({
       ? new Date(extraction.periodStart)
       : null;
 
+    const openingBalance = extraction.openingBalance ?? null;
+    const closingBalance = extraction.closingBalance ?? null;
+    const sumNewAmounts = newTransactions.reduce((sum, row) => sum + row.amount, 0);
+
+    let balanceCheck: 'mismatch' | 'ok' | 'unknown' = 'unknown';
+    let balanceDelta: number | null = null;
+    let holdingsPayload: Statement['holdings'] = [];
+    let cashBalancePayload: number | null = null;
+
+    if (account.type === 'investment') {
+      const inv = extraction as GeminiInvestmentStatementExtraction;
+      holdingsPayload = inv.holdings
+        .filter((h) => h.symbol.trim().length > 0)
+        .map((h) => {
+          const fromMarket = h.marketValue;
+          const fromBook = h.bookCostTotal;
+          const marketValue =
+            fromMarket != null
+              ? fromMarket
+              : fromBook != null
+                ? fromBook
+                : 0;
+          return {
+            bookCostTotal: fromBook ?? undefined,
+            currency: h.currency,
+            marketValue: Math.round(marketValue * 100) / 100,
+            quantity: h.quantity,
+            symbol: h.symbol.trim().toUpperCase(),
+          };
+        });
+      cashBalancePayload = inv.cashBalance ?? null;
+
+      const sumHoldings = holdingsPayload.reduce((s, h) => s + h.marketValue, 0);
+      const hasComponents = holdingsPayload.length > 0 || cashBalancePayload != null;
+      if (closingBalance != null && hasComponents) {
+        const implied = sumHoldings + (cashBalancePayload ?? 0);
+        balanceDelta = Math.round((implied - closingBalance) * 100) / 100;
+        const tolerance = Math.max(5, Math.abs(closingBalance) * 0.01);
+        balanceCheck = Math.abs(balanceDelta) <= tolerance ? 'ok' : 'mismatch';
+      } else if (openingBalance != null && closingBalance != null) {
+        const expectedClosing = openingBalance + sumNewAmounts;
+        balanceDelta = Math.round((expectedClosing - closingBalance) * 100) / 100;
+        balanceCheck = Math.abs(balanceDelta) <= 0.05 ? 'ok' : 'mismatch';
+      }
+    } else if (openingBalance != null && closingBalance != null) {
+      const expectedClosing = openingBalance + sumNewAmounts;
+      balanceDelta = Math.round((expectedClosing - closingBalance) * 100) / 100;
+      balanceCheck = Math.abs(balanceDelta) <= 0.05 ? 'ok' : 'mismatch';
+    }
+
     await stmtRef.update({
+      balanceCheck,
+      balanceDelta,
+      cashBalance: cashBalancePayload,
+      closingBalance,
       errorMessage: null,
+      holdings: holdingsPayload,
+      openingBalance,
       periodEnd,
       periodStart,
       status: 'processed',
@@ -254,6 +374,7 @@ export async function processStatement({
     await stmtRef
       .update({
         errorMessage,
+        processingCancelRequested: false,
         status: 'error',
         updatedAt: FieldValue.serverTimestamp(),
       })
@@ -358,6 +479,24 @@ export async function getStatementById({
   return { ...statement, accountName };
 }
 
+export async function requestCancelStatementProcessing({
+  statementId,
+  userId,
+}: {
+  statementId: string;
+  userId: string;
+}): Promise<void> {
+  const ref = db.collection(`users/${userId}/statements`).doc(statementId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw AppError.notFound(`Statement ${statementId} not found`);
+  }
+  await ref.update({
+    processingCancelRequested: true,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+}
+
 export async function reprocessStatement({
   statementId,
   userId,
@@ -392,7 +531,14 @@ export async function reprocessStatement({
   /* eslint-enable no-await-in-loop */
 
   await stmtRef.update({
+    balanceCheck: 'unknown',
+    balanceDelta: null,
+    cashBalance: null,
+    closingBalance: null,
     errorMessage: null,
+    holdings: [],
+    openingBalance: null,
+    processingCancelRequested: false,
     status: 'pending',
     transactionCount: 0,
     updatedAt: FieldValue.serverTimestamp(),
@@ -430,12 +576,19 @@ export async function createStatementFromUpload({
 
   await stmtRef.set({
     accountId,
+    balanceCheck: 'unknown',
+    balanceDelta: null,
+    cashBalance: null,
+    closingBalance: null,
     createdAt: now,
     driveFileId,
     errorMessage: null,
     fileName,
+    holdings: [],
+    openingBalance: null,
     periodEnd: null,
     periodStart: null,
+    processingCancelRequested: false,
     status: 'pending',
     transactionCount: 0,
     updatedAt: now,

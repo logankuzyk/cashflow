@@ -28,6 +28,7 @@ import {
   getStatements,
   processStatement,
   reprocessStatement,
+  requestCancelStatementProcessing,
 } from '@src/services/statement.service.js';
 
 const accountConverter = createConverter(accountDoc);
@@ -134,6 +135,21 @@ statementsRouter.get(
         data,
         meta: { pagination: { nextCursor } },
       });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+statementsRouter.post(
+  '/:id/cancel-processing',
+  validate(statementIdParamsSchema, 'params'),
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { userId } = req as unknown as AuthenticatedRequest;
+      const { id } = req.params as unknown as z.infer<typeof statementIdParamsSchema>;
+      await requestCancelStatementProcessing({ statementId: id, userId });
+      res.json({ data: { cancelled: true } });
     } catch (error) {
       next(error);
     }

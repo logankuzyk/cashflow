@@ -44,7 +44,7 @@ describe('accountBase', () => {
   });
 
   it('rejects invalid type value', () => {
-    expect(accountBase.safeParse({ ...validBase, type: 'investment' }).success).toBe(false);
+    expect(accountBase.safeParse({ ...validBase, type: 'crypto' }).success).toBe(false);
   });
 
   it('rejects invalid expenseSign value', () => {
@@ -72,7 +72,7 @@ describe('accountBase', () => {
   });
 
   it('accepts all valid type values', () => {
-    for (const type of ['checking', 'credit_card', 'savings'] as const) {
+    for (const type of ['checking', 'credit_card', 'investment', 'savings'] as const) {
       expect(accountBase.safeParse({ ...validBase, type }).success).toBe(true);
     }
   });

@@ -6,6 +6,7 @@ export * from './config.schema.js';
 export * from './driveWatch.schema.js';
 export * from './gemini.schema.js';
 export * from './item.schema.js';
+export * from './payStatement.schema.js';
 export * from './receipt.schema.js';
 export * from './statement.schema.js';
 export * from './transaction.schema.js';

@@ -3,18 +3,32 @@ import { z } from 'zod';
 
 import { type AuthenticatedRequest } from '@src/api/middleware/auth.js';
 import { validate } from '@src/api/middleware/validate.js';
-import { createBudgetRequest, updateBudgetRequest } from '@src/schemas/index.js';
+import {
+  createBudgetPlannedItemRequest,
+  createBudgetRequest,
+  updateBudgetPlannedItemRequest,
+  updateBudgetRequest,
+} from '@src/schemas/index.js';
 import {
   createBudget,
+  createBudgetPlannedItem,
   deleteBudget,
+  deleteBudgetPlannedItem,
   getBudgetById,
   getBudgetReport,
   getBudgets,
+  listBudgetPlannedItemsWithActuals,
   updateBudget,
+  updateBudgetPlannedItem,
 } from '@src/services/budget.service.js';
 
 const budgetIdParams = z.object({
   id: z.string().uuid(),
+});
+
+const budgetPlannedItemParams = z.object({
+  id: z.string().uuid(),
+  itemId: z.string().uuid(),
 });
 
 const emptyQuery = z.object({});
@@ -57,6 +71,77 @@ budgetsRouter.get('/report', validate(emptyQuery, 'query'), async (req: Request,
     next(error);
   }
 });
+
+budgetsRouter.get(
+  '/:id/planned-items',
+  validate(budgetIdParams, 'params'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { userId } = req as AuthenticatedRequest;
+      const { id } = budgetIdParams.parse(req.params);
+      const items = await listBudgetPlannedItemsWithActuals({ budgetId: id, userId });
+      res.json({ data: items });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+budgetsRouter.post(
+  '/:id/planned-items',
+  validate(budgetIdParams, 'params'),
+  validate(createBudgetPlannedItemRequest, 'body'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { userId } = req as AuthenticatedRequest;
+      const { id } = budgetIdParams.parse(req.params);
+      const item = await createBudgetPlannedItem({
+        budgetId: id,
+        data: createBudgetPlannedItemRequest.parse(req.body),
+        userId,
+      });
+      res.status(201).json({ data: item });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+budgetsRouter.patch(
+  '/:id/planned-items/:itemId',
+  validate(budgetPlannedItemParams, 'params'),
+  validate(updateBudgetPlannedItemRequest, 'body'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { userId } = req as AuthenticatedRequest;
+      const { id, itemId } = budgetPlannedItemParams.parse(req.params);
+      const item = await updateBudgetPlannedItem({
+        budgetId: id,
+        data: updateBudgetPlannedItemRequest.parse(req.body),
+        itemId,
+        userId,
+      });
+      res.json({ data: item });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+budgetsRouter.delete(
+  '/:id/planned-items/:itemId',
+  validate(budgetPlannedItemParams, 'params'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { userId } = req as AuthenticatedRequest;
+      const { id, itemId } = budgetPlannedItemParams.parse(req.params);
+      await deleteBudgetPlannedItem({ budgetId: id, itemId, userId });
+      res.json({ data: { deleted: true } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 budgetsRouter.get(
   '/:id',

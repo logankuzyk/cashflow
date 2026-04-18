@@ -24,6 +24,15 @@ export const dateRangeParams = z.object({
 
 export type DateRangeParams = z.infer<typeof dateRangeParams>;
 
+/** Preserves bucket/accountId/categoryId; base validate() replaces req.query so all fields must be in schema. */
+export const dashboardSpendingOverTimeQuery = dateRangeParams.extend({
+  accountId: z.string().optional(),
+  bucket: z.enum(['day', 'month', 'week']).optional(),
+  categoryId: z.string().optional(),
+});
+
+export type DashboardSpendingOverTimeQuery = z.infer<typeof dashboardSpendingOverTimeQuery>;
+
 // Sort parameter
 export const sortParam = z.object({
   sortBy: z.string().optional(),

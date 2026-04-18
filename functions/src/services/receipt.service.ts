@@ -5,25 +5,42 @@ import { AppError } from '@src/api/errors.js';
 import { db } from '@src/config/firebase.js';
 import { createConverter } from '@src/converters/index.js';
 import {
+  type Category,
   type Item,
   type RawLineItem,
   type Receipt,
   type ReceiptStatus,
   type Transaction,
+  categoryDoc,
   itemDoc,
   receiptDoc,
   transactionDoc,
 } from '@src/schemas/index.js';
+import { getCategoriesForSuggestionPrompt } from '@src/services/category.service.js';
 import { downloadFile } from '@src/services/drive.service.js';
-import { parseReceipt } from '@src/services/gemini.service.js';
+import { parseReceipt, suggestCategories } from '@src/services/gemini.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
 
+const categoryConverter = createConverter(categoryDoc);
 const itemConverter = createConverter(itemDoc);
 const receiptConverter = createConverter(receiptDoc);
 const transactionConverter = createConverter(transactionDoc);
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 const DATE_WINDOW_DAYS = 3;
+const RECEIPT_CATEGORY_CHUNK = 40;
+const RECEIPT_CATEGORY_MIN_CONFIDENCE = 0.5;
+
+function lineItemCategoryNamePath(
+  categoryId: string,
+  categoryById: Map<string, Category>,
+): string[] {
+  const cat = categoryById.get(categoryId);
+  if (cat === undefined) {
+    return [];
+  }
+  return cat.path.map((id) => categoryById.get(id)?.name ?? 'Unknown');
+}
 
 function computeMatchScore(receipt: Receipt, transaction: Transaction): number {
   let score = 0;
@@ -74,23 +91,77 @@ export async function processReceipt({
   }
   const receipt = snap.data()!;
 
+  await receiptRef.update({
+    processingCancelRequested: false,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
   const oauth2Client = await getOAuth2Client({ userId });
   const { content, mimeType } = await downloadFile({
     fileId: receipt.storageUrl,
     oauth2Client,
   });
 
+  const cancelIfRequested = async () => {
+    const r = await receiptReadRef.get();
+    if ((r.data() as Receipt | undefined)?.processingCancelRequested === true) {
+      throw AppError.conflict('Receipt processing was cancelled');
+    }
+  };
+
+  await cancelIfRequested();
+
   const extraction = await parseReceipt({
     fileContent: content.toString('base64'),
     mimeType,
   });
 
-  const rawLineItems: RawLineItem[] = extraction.lineItems.map((li) => ({
+  await cancelIfRequested();
+
+  let rawLineItems: RawLineItem[] = extraction.lineItems.map((li) => ({
     amount: li.totalPrice,
     description: li.description,
     quantity: li.quantity,
     unitPrice: li.unitPrice,
   }));
+
+  const { forGemini: categoryRows } = await getCategoriesForSuggestionPrompt(userId);
+  if (categoryRows.length > 0 && rawLineItems.length > 0) {
+    const validIds = new Set(categoryRows.map((c) => c.id));
+    for (let i = 0; i < rawLineItems.length; i += RECEIPT_CATEGORY_CHUNK) {
+      await cancelIfRequested();
+      const chunk = rawLineItems.slice(i, i + RECEIPT_CATEGORY_CHUNK);
+      try {
+        const suggestions = await suggestCategories({
+          categories: categoryRows,
+          items: chunk.map((row) => ({
+            amount: row.amount,
+            description: row.description,
+          })),
+        });
+        for (const suggestion of suggestions.suggestions) {
+          const row = chunk[suggestion.itemIndex];
+          if (row === undefined) {
+            continue;
+          }
+          if (
+            suggestion.categoryId === null ||
+            suggestion.confidence < RECEIPT_CATEGORY_MIN_CONFIDENCE ||
+            !validIds.has(suggestion.categoryId)
+          ) {
+            continue;
+          }
+          const idx = i + suggestion.itemIndex;
+          const current = rawLineItems[idx];
+          if (current !== undefined) {
+            rawLineItems[idx] = { ...current, categoryId: suggestion.categoryId };
+          }
+        }
+      } catch {
+        /* keep uncategorized lines */
+      }
+    }
+  }
 
   await receiptRef.update({
     date: extraction.date ? new Date(extraction.date) : null,
@@ -106,7 +177,32 @@ export async function processReceipt({
   await matchReceipt({ receipt: updatedReceipt, userId });
 
   const finalSnap = await receiptReadRef.get();
-  return finalSnap.data()! as Receipt;
+  const finalReceipt = finalSnap.data()! as Receipt;
+
+  if (finalReceipt.status === 'draft') {
+    await receiptRef.update({ status: 'unmatched', updatedAt: FieldValue.serverTimestamp() });
+    return (await receiptReadRef.get()).data()! as Receipt;
+  }
+
+  return finalReceipt;
+}
+
+export async function requestCancelReceiptProcessing({
+  receiptId,
+  userId,
+}: {
+  receiptId: string;
+  userId: string;
+}): Promise<void> {
+  const ref = db.collection(`users/${userId}/receipts`).doc(receiptId);
+  const s = await ref.get();
+  if (!s.exists) {
+    throw AppError.notFound(`Receipt ${receiptId} not found`);
+  }
+  await ref.update({
+    processingCancelRequested: true,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 }
 
 export async function matchReceipt({
@@ -119,7 +215,19 @@ export async function matchReceipt({
   const receiptDate = receipt.date;
   const receiptTotal = receipt.total;
 
+  const suggestions: { confidence: number; transactionId: string }[] = [];
+
   if (!receiptDate || receiptTotal == null) {
+    console.log(`[DEBUG matchReceipt] Missing date or total, skipping match and setting to unmatched. Date: ${receiptDate}, Total: ${receiptTotal}`);
+    await db
+      .collection(`users/${userId}/receipts`)
+      .doc(receipt.id)
+      .update({
+        matchConfidence: 0,
+        status: 'unmatched',
+        suggestedTransactionIds: [],
+        updatedAt: FieldValue.serverTimestamp(),
+      });
     return [];
   }
 
@@ -138,7 +246,6 @@ export async function matchReceipt({
     .get();
 
   const tolerance = Math.abs(receiptTotal) * 0.01;
-  const suggestions: { confidence: number; transactionId: string }[] = [];
 
   for (const doc of candidates.docs) {
     const txn = doc.data() as Transaction;
@@ -162,6 +269,7 @@ export async function matchReceipt({
 
   await receiptRef.update({
     matchConfidence: topConfidence,
+    status: 'unmatched',
     suggestedTransactionIds: suggestions.map((s) => s.transactionId),
     updatedAt: FieldValue.serverTimestamp(),
   });
@@ -198,6 +306,14 @@ export async function acceptMatch({
   }
   const transaction = txnSnap.data()!;
 
+  const categoriesSnap = await db
+    .collection(`users/${userId}/categories`)
+    .withConverter(categoryConverter)
+    .get();
+  const categoryById = new Map(
+    categoriesSnap.docs.map((d) => [d.id, d.data() as Category]),
+  );
+
   const batch = db.batch();
   const now = FieldValue.serverTimestamp();
   const itemsCol = db.collection(`users/${userId}/items`);
@@ -208,11 +324,13 @@ export async function acceptMatch({
   for (const lineItem of lineItems) {
     const itemId = v4();
     itemIds.push(itemId);
+    const cid = lineItem.categoryId ?? null;
+    const categoryPath = cid ? lineItemCategoryNamePath(cid, categoryById) : [];
     batch.set(itemsCol.doc(itemId), {
       accountId: transaction.accountId,
       amount: lineItem.amount,
-      categoryId: null,
-      categoryPath: [],
+      categoryId: cid,
+      categoryPath,
       createdAt: now,
       date: transaction.date,
       description: lineItem.description,

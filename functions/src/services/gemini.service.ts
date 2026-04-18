@@ -6,6 +6,8 @@ import { AppError } from '@src/api/errors.js';
 import { buildCategorySuggestionsResponseJsonSchema } from '@src/schemas/gemini-category-response-json.schema.js';
 import {
   geminiBatchCategorySuggestions,
+  geminiInvestmentStatementExtraction,
+  geminiPayStubExtraction,
   geminiReceiptExtraction,
   geminiStatementExtraction,
 } from '@src/schemas/index.js';
@@ -21,6 +23,8 @@ export type CategorySuggestionInput = {
   id: string;
   name: string;
   path: string;
+  pathIds: string[];
+  pathNames: string[];
 };
 
 export type CategorySuggestionItemInput = {
@@ -172,6 +176,8 @@ Extract all posted transactions and return one JSON object:
 {
   "periodStart": string (YYYY-MM-DD) or null if not found on the statement,
   "periodEnd": string (YYYY-MM-DD) or null if not found,
+  "openingBalance": number or null — account balance at the start of the statement period if printed (e.g. previous balance),
+  "closingBalance": number or null — ending / new balance if printed,
   "transactions": [
     {
       "date": string (YYYY-MM-DD),
@@ -185,7 +191,62 @@ Extract all posted transactions and return one JSON object:
 
 Debits reduce the balance; credits increase it. Use ISO dates. Amounts must be positive numbers; use type to indicate direction.
 
-For bank and cash exports: use debit for withdrawals, purchases, fees, bill payments, pre-authorized debits, and transfers out; use credit for deposits, payroll, refunds, and transfers in.`;
+For bank and cash exports: use debit for withdrawals, purchases, fees, bill payments, pre-authorized debits, and transfers out; use credit for deposits, payroll, refunds, and transfers in.
+
+If the statement does not show opening or closing balances, set those fields to null.`;
+
+const INVESTMENT_STATEMENT_EXTRACTION_PROMPT = `You are a brokerage / investment account statement parser. Analyze the attached file (PDF or image, base64).
+
+Return one JSON object:
+{
+  "periodStart": string (YYYY-MM-DD) or null,
+  "periodEnd": string (YYYY-MM-DD) or null,
+  "openingBalance": number or null — total account value at period start if shown,
+  "closingBalance": number or null — total account value at period end if shown,
+  "cashBalance": number or null — uninvested cash / money market sweep only if listed separately from holdings. If the statement only shows one total, set cashBalance to null and put all positions in holdings,
+  "holdings": [
+    {
+      "symbol": string (ticker or fund code, e.g. AAPL, VTI),
+      "quantity": number (shares or units),
+      "marketValue": number or null — current market value if the statement shows it; use null if only book/cost is shown,
+      "bookCostTotal": number or null — total book / cost basis for this line if shown,
+      "currency": string (3-letter ISO, e.g. CAD) only if not the account default
+    }
+  ],
+  "transactions": [
+    {
+      "date": string (YYYY-MM-DD),
+      "description": string,
+      "amount": number (positive, no currency symbols),
+      "type": "debit" for cash out (buys, fees, withdrawals) or "credit" for cash in (sells proceeds, dividends, deposits),
+      "merchant": string (often empty; use counterparty or ticker if helpful)
+    }
+  ]
+}
+
+Rules:
+- Extract one row per security position in the holdings table. Omit zero-balance positions.
+- Do NOT duplicate a stock purchase as both a holding line and a separate "transaction" row if the transaction section is trade confirmations; prefer **cash movements only** in transactions: dividends paid in cash, fees, cash deposits/withdrawals, transfers. If unsure, include obvious cash rows only.
+- Use the same debit/credit convention as bank statements for the cash legs.
+- If cost basis is not shown, set bookCostTotal to null for that holding.`;
+
+const PAY_STUB_EXTRACTION_PROMPT = `You are a payroll and pay stub document parser. Analyze the attached file (PDF or image, base64).
+
+Return one JSON object:
+{
+  "employer": string (employer name if visible, else empty string),
+  "periodStart": string (YYYY-MM-DD) or null,
+  "periodEnd": string (YYYY-MM-DD) or null,
+  "lineItems": [
+    {
+      "description": string,
+      "amount": number (absolute value, no currency symbols),
+      "kind": "income" for gross pay, bonuses, reimbursements; "deduction" for tax, benefits, retirement; "other" otherwise
+    }
+  ]
+}
+
+Use positive amounts only; use kind to indicate direction of income vs deduction.`;
 
 export async function parseReceipt({
   fileContent,
@@ -231,6 +292,50 @@ export async function parseStatement({
   });
 }
 
+export async function parseInvestmentStatement({
+  fileContent,
+  mimeType,
+}: ParseStatementParams) {
+  return generateAndParseWithRetries({
+    contents: {
+      parts: [
+        { text: INVESTMENT_STATEMENT_EXTRACTION_PROMPT },
+        {
+          inlineData: {
+            data: fileContent,
+            mimeType,
+          },
+        },
+      ],
+      role: 'user',
+    },
+    contextLabel: 'parseInvestmentStatement',
+    schema: geminiInvestmentStatementExtraction,
+  });
+}
+
+export async function parsePayStub({
+  fileContent,
+  mimeType,
+}: ParseStatementParams) {
+  return generateAndParseWithRetries({
+    contents: {
+      parts: [
+        { text: PAY_STUB_EXTRACTION_PROMPT },
+        {
+          inlineData: {
+            data: fileContent,
+            mimeType,
+          },
+        },
+      ],
+      role: 'user',
+    },
+    contextLabel: 'parsePayStub',
+    schema: geminiPayStubExtraction,
+  });
+}
+
 export async function suggestCategories({
   categories,
   items,
@@ -243,6 +348,8 @@ export async function suggestCategories({
       id: category.id,
       name: category.name,
       path: category.path,
+      pathIds: category.pathIds,
+      pathNames: category.pathNames,
     })),
     items: items.map((item, index) => ({
       amount: item.amount,
@@ -259,6 +366,7 @@ ${JSON.stringify(inputPayload)}
 Rules:
 - Return exactly one suggestion per input item.
 - Prefer the most specific category whose path fits the transaction.
+- Each category includes pathNames (root-to-leaf labels) and pathIds; pick the leaf id that best matches.
 - Use null for categoryId only when no category is a reasonable match.`;
 
   return generateAndParseWithRetries({

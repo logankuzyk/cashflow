@@ -103,9 +103,11 @@ function toFirestoreWatchError(context: string, error: unknown): AppError {
 export async function createFolder({
   name,
   oauth2Client,
+  parentFolderId,
 }: {
   name: string;
   oauth2Client: OAuth2Client;
+  parentFolderId?: string;
 }): Promise<{ folderId: string; folderUrl: string }> {
   const drive = getDrive(oauth2Client);
   try {
@@ -114,6 +116,7 @@ export async function createFolder({
       requestBody: {
         mimeType: 'application/vnd.google-apps.folder',
         name,
+        ...(parentFolderId ? { parents: [parentFolderId] } : {}),
       },
     });
     if (typeof data.id !== 'string' || data.id.length === 0) {

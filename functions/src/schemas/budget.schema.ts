@@ -36,3 +36,33 @@ export const budgetResponse = budgetDoc.extend({
 });
 
 export type BudgetResponse = z.infer<typeof budgetResponse>;
+
+export const createBudgetPlannedItemRequest = z.object({
+  amount: z.number().positive(),
+  dueDay: z.number().int().min(1).max(31).nullable().optional(),
+  label: z.string().min(1).max(200),
+});
+
+export type CreateBudgetPlannedItemRequest = z.infer<typeof createBudgetPlannedItemRequest>;
+
+export const updateBudgetPlannedItemRequest = createBudgetPlannedItemRequest.partial();
+export type UpdateBudgetPlannedItemRequest = z.infer<typeof updateBudgetPlannedItemRequest>;
+
+export const budgetPlannedItemDoc = z.object({
+  id: z.string(),
+  amount: z.number().positive(),
+  budgetId: z.string(),
+  createdAt: firestoreTimestamp,
+  dueDay: z.number().int().min(1).max(31).nullable().optional(),
+  label: z.string().min(1).max(200),
+  updatedAt: firestoreTimestamp,
+  userId: z.string(),
+});
+
+export type BudgetPlannedItem = z.infer<typeof budgetPlannedItemDoc>;
+
+export const budgetPlannedItemResponse = budgetPlannedItemDoc.extend({
+  actualSpend: z.number(),
+});
+
+export type BudgetPlannedItemResponse = z.infer<typeof budgetPlannedItemResponse>;

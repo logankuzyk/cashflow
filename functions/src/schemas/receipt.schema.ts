@@ -7,6 +7,7 @@ export type ReceiptStatus = z.infer<typeof receiptStatus>;
 
 export const rawLineItem = z.object({
   amount: z.number(),
+  categoryId: z.string().nullable().optional(),
   description: z.string(),
   quantity: z.number().int().positive().nullable().default(null),
   unitPrice: z.number().nullable().default(null),
@@ -24,6 +25,7 @@ export const receiptDoc = z.object({
   itemsPromoted: z.boolean().default(false),
   matchConfidence: z.number().min(0).max(1).default(0),
   merchant: z.string().default(''),
+  processingCancelRequested: z.boolean().default(false).optional(),
   rawLineItems: z.array(rawLineItem).default([]),
   status: receiptStatus.default('draft'),
   storageUrl: z.string(),

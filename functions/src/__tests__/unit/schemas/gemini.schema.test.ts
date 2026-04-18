@@ -3,9 +3,62 @@ import { describe, expect, it } from 'vitest';
 import { buildCategorySuggestionsResponseJsonSchema } from '../../../schemas/gemini-category-response-json.schema.js';
 import {
   geminiBatchCategorySuggestions,
+  geminiInvestmentStatementExtraction,
   geminiReceiptExtraction,
   geminiStatementExtraction,
 } from '../../../schemas/index.js';
+
+describe('geminiInvestmentStatementExtraction', () => {
+  it('accepts holdings and cash transactions', () => {
+    const result = geminiInvestmentStatementExtraction.safeParse({
+      cashBalance: 250.5,
+      closingBalance: 10000,
+      holdings: [
+        {
+          bookCostTotal: 5000,
+          marketValue: 6000,
+          quantity: 20,
+          symbol: 'VTI',
+        },
+      ],
+      openingBalance: 9000,
+      periodEnd: '2025-01-31',
+      periodStart: '2025-01-01',
+      transactions: [
+        {
+          amount: 100,
+          date: '2025-01-15',
+          description: 'Dividend',
+          merchant: '',
+          type: 'credit',
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('defaults holdings to empty array', () => {
+    const result = geminiInvestmentStatementExtraction.parse({
+      transactions: [],
+    });
+    expect(result.holdings).toEqual([]);
+  });
+
+  it('allows null marketValue on holdings (book-only rows)', () => {
+    const result = geminiInvestmentStatementExtraction.safeParse({
+      holdings: [
+        {
+          bookCostTotal: 1756.41,
+          marketValue: null,
+          quantity: 37.2198,
+          symbol: 'VIU',
+        },
+      ],
+      transactions: [],
+    });
+    expect(result.success).toBe(true);
+  });
+});
 
 describe('geminiStatementExtraction', () => {
   it('accepts a complete extraction', () => {

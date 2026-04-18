@@ -14,6 +14,11 @@ export async function authMiddleware(
   next: NextFunction,
 ): Promise<void> {
   try {
+    // The Functions emulator re-injects this per-request, so we must delete it
+    // dynamically here to ensure Production Auth tokens verify properly instead 
+    // of receiving "invalid signature".
+    delete process.env.FIREBASE_AUTH_EMULATOR_HOST;
+
     const authHeader = req.headers.authorization;
 
     if (!authHeader?.startsWith('Bearer ')) {

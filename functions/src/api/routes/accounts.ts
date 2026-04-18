@@ -21,6 +21,7 @@ import {
   stopWatch,
 } from '@src/services/drive.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
+import { ensureCashflowDriveRootFolder } from '@src/services/userDrive.service.js';
 
 const router = Router();
 const accountConverter = createConverter(accountDoc);
@@ -46,9 +47,12 @@ function transactionsCol(userId: string) {
   return db.collection('users').doc(userId).collection('transactions');
 }
 
-function getWebhookUrl(): string {
+function getWebhookUrl(): string | undefined {
   const url = process.env.DRIVE_WEBHOOK_URL;
   if (typeof url !== 'string' || url.length === 0) {
+    if (process.env.FUNCTIONS_EMULATOR === 'true') {
+      return undefined;
+    }
     throw AppError.internal('DRIVE_WEBHOOK_URL is not configured');
   }
   return url;
@@ -61,9 +65,11 @@ router.post('/', validate(createAccountRequest), async (req, res, next) => {
     const {body} = req;
 
     const oauth2Client = await getOAuth2Client({ userId });
+    const rootFolderId = await ensureCashflowDriveRootFolder({ oauth2Client, userId });
     const { folderId, folderUrl } = await createFolder({
       name: `Cashflow – ${body.name}`,
       oauth2Client,
+      parentFolderId: rootFolderId,
     });
 
     const id = v4();
@@ -79,15 +85,20 @@ router.post('/', validate(createAccountRequest), async (req, res, next) => {
 
     await accountsCol(userId).doc(id).set(account);
 
-    const channelId = v4();
-    await registerWatch({
-      accountId: id,
-      channelId,
-      folderId,
-      oauth2Client,
-      userId,
-      webhookUrl: getWebhookUrl(),
-    });
+    const webhookUrl = getWebhookUrl();
+    if (webhookUrl) {
+      const channelId = v4();
+      await registerWatch({
+        accountId: id,
+        channelId,
+        folderId,
+        oauth2Client,
+        userId,
+        webhookUrl,
+      });
+    } else {
+      console.warn('Skipping Drive webhook registration (local development without DRIVE_WEBHOOK_URL)');
+    }
 
     res.status(201).json({
       data: { ...account, driveFolderUrl: folderUrl },
@@ -114,7 +125,10 @@ router.get('/', validate(paginationParams, 'query'), async (req, res, next) => {
 
     const snapshot = await query.get();
     const hasMore = snapshot.docs.length > limit;
-    const docs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
+    const allDocs = hasMore ? snapshot.docs.slice(0, limit) : snapshot.docs;
+    
+    // Filter out soft-deleted accounts in memory so they aren't sent to UI
+    const docs = allDocs.filter((d) => !d.data().isDeleted);
 
     const accounts = await Promise.all(
       docs.map(async (doc) => {
@@ -140,7 +154,7 @@ router.get('/', validate(paginationParams, 'query'), async (req, res, next) => {
 
     res.json({
       data: accounts,
-      meta: { nextCursor: hasMore ? docs[docs.length - 1].id : null },
+      meta: { nextCursor: hasMore ? allDocs[allDocs.length - 1].id : null },
     });
   } catch (error) {
     next(error);
@@ -154,7 +168,7 @@ router.get('/:id', async (req, res, next) => {
     const id = req.params.id as string;
 
     const snap = await accountsCol(userId).doc(id).get();
-    if (!snap.exists) {
+    if (!snap.exists || snap.data()?.isDeleted) {
       throw AppError.notFound(`Account not found: ${id}`);
     }
 
@@ -307,10 +321,17 @@ router.post('/:id/refresh-watch', async (req, res, next) => {
 
     const existingWatch = watchSnap.docs[0];
     const oauth2Client = await getOAuth2Client({ userId });
+    
+    const webhookUrl = getWebhookUrl();
+    if (!webhookUrl) {
+      res.json({ data: { message: 'Skipped watch renewal (local development without DRIVE_WEBHOOK_URL)' } });
+      return;
+    }
+
     const renewed = await renewWatch({
       oauth2Client,
       watchId: existingWatch.id,
-      webhookUrl: getWebhookUrl(),
+      webhookUrl,
     });
 
     res.json({ data: renewed });

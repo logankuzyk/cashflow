@@ -14,8 +14,11 @@ const validTransaction = {
   id: 'txn-1',
   accountId: 'acc-1',
   categoryId: null,
+  counterpartTransactionId: null,
+  isTransfer: false,
   receiptId: null,
   statementId: 'stmt-1',
+  transferGroupId: null,
   userId: 'user-1',
   amount: -42.5,
   categoryPath: [],
@@ -27,6 +30,7 @@ const validTransaction = {
   itemsTotal: null,
   merchant: 'Starbucks',
   notes: '',
+  processingPhase: 'idle' as const,
   rawAmount: 42.5,
   status: 'draft' as const,
   updatedAt: ts,
@@ -59,6 +63,10 @@ describe('transactionDoc', () => {
     expect(result.notes).toBe('');
     expect(result.itemCount).toBe(0);
     expect(result.categoryPath).toEqual([]);
+    expect(result.isTransfer).toBe(false);
+    expect(result.counterpartTransactionId).toBeNull();
+    expect(result.transferGroupId).toBeNull();
+    expect(result.processingPhase).toBe('idle');
   });
 
   it('rejects missing required fields', () => {

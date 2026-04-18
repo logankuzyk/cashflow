@@ -17,6 +17,7 @@ vi.mock('firebase-functions/logger', () => ({
 }));
 
 import {
+  parseInvestmentStatement,
   parseReceipt,
   parseStatement,
   suggestCategories,
@@ -48,7 +49,11 @@ describe('gemini.service', () => {
 
       const result = await parseStatement(params);
 
-      expect(result).toEqual(payload);
+      expect(result).toEqual({
+        closingBalance: null,
+        openingBalance: null,
+        ...payload,
+      });
       expect(mockGenerateContent).toHaveBeenCalledTimes(1);
     });
 
@@ -74,6 +79,44 @@ describe('gemini.service', () => {
       const result = await parseStatement(params);
 
       expect(result.transactions).toEqual([]);
+    });
+  });
+
+  describe('parseInvestmentStatement', () => {
+    const params = { fileContent: 'base64pdf', mimeType: 'application/pdf' };
+
+    it('returns parsed extraction on valid Gemini response', async () => {
+      const payload = {
+        cashBalance: 100,
+        closingBalance: 5000,
+        holdings: [
+          {
+            bookCostTotal: 2000,
+            marketValue: null,
+            quantity: 10,
+            symbol: 'AAPL',
+          },
+        ],
+        openingBalance: 4800,
+        periodEnd: '2025-01-31',
+        periodStart: '2025-01-01',
+        transactions: [
+          {
+            amount: 50,
+            date: '2025-01-10',
+            description: 'Dividend',
+            merchant: '',
+            type: 'credit' as const,
+          },
+        ],
+      };
+      mockGenerateContent.mockResolvedValueOnce(geminiResponse(payload));
+
+      const result = await parseInvestmentStatement(params);
+
+      expect(result.holdings[0]?.marketValue).toBeNull();
+      expect(result.holdings[0]?.bookCostTotal).toBe(2000);
+      expect(mockGenerateContent).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -119,8 +162,20 @@ describe('gemini.service', () => {
   describe('suggestCategories', () => {
     const params = {
       categories: [
-        { id: 'cat-1', name: 'Food', path: 'Food' },
-        { id: 'cat-2', name: 'Transport', path: 'Transport' },
+        {
+          id: 'cat-1',
+          name: 'Food',
+          path: 'Food',
+          pathIds: ['cat-1'],
+          pathNames: ['Food'],
+        },
+        {
+          id: 'cat-2',
+          name: 'Transport',
+          path: 'Transport',
+          pathIds: ['cat-2'],
+          pathNames: ['Transport'],
+        },
       ],
       items: [
         { amount: 12.5, description: 'Lunch burrito' },

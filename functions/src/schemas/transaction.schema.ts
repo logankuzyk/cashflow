@@ -9,8 +9,11 @@ export const transactionDoc = z.object({
   id: z.string(),
   accountId: z.string(),
   categoryId: z.string().nullable().default(null),
+  counterpartTransactionId: z.string().nullable().default(null),
+  isTransfer: z.boolean().default(false),
   receiptId: z.string().nullable().default(null),
   statementId: z.string(),
+  transferGroupId: z.string().nullable().default(null),
   userId: z.string(),
   amount: z.number(),
   categoryPath: z.array(z.string()).default([]),
@@ -22,6 +25,7 @@ export const transactionDoc = z.object({
   itemsTotal: z.number().nullable().default(null),
   merchant: z.string().default(''),
   notes: z.string().default(''),
+  processingPhase: z.enum(['classifying', 'error', 'idle', 'ready']).default('idle'),
   rawAmount: z.number(),
   status: transactionStatus.default('draft'),
   updatedAt: firestoreTimestamp,
@@ -31,6 +35,7 @@ export type Transaction = z.infer<typeof transactionDoc>;
 
 export const updateTransactionRequest = z.object({
   categoryId: z.string().nullable().optional(),
+  isTransfer: z.boolean().optional(),
   merchant: z.string().optional(),
   notes: z.string().optional(),
   status: transactionStatus.optional(),

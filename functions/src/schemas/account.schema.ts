@@ -7,7 +7,7 @@ export const accountBase = z.object({
   expenseSign: z.enum(['negative', 'positive']),
   institution: z.string().min(1).max(100),
   name: z.string().min(1).max(100),
-  type: z.enum(['checking', 'credit_card', 'savings']),
+  type: z.enum(['checking', 'credit_card', 'investment', 'savings']),
 });
 
 export const createAccountRequest = accountBase;
@@ -22,6 +22,8 @@ export const accountDoc = accountBase.extend({
   userId: z.string(),
   createdAt: firestoreTimestamp,
   updatedAt: firestoreTimestamp,
+  isDeleted: z.boolean().default(false).optional(),
+  deletedAt: firestoreTimestamp.nullable().optional(),
 });
 
 export type Account = z.infer<typeof accountDoc>;

@@ -11,8 +11,6 @@ import {
   paginationParams,
   updateReceiptRequest,
 } from '@src/schemas/index.js';
-import { uploadFile } from '@src/services/drive.service.js';
-import { getOAuth2Client } from '@src/services/oauth.service.js';
 import {
   acceptMatch,
   getReceiptById,
@@ -20,7 +18,11 @@ import {
   processReceipt,
   rejectMatch,
   rematch,
+  requestCancelReceiptProcessing,
 } from '@src/services/receipt.service.js';
+import { createFolder, uploadFile } from '@src/services/drive.service.js';
+import { getOAuth2Client } from '@src/services/oauth.service.js';
+import { ensureCashflowDriveRootFolder } from '@src/services/userDrive.service.js';
 
 const receiptsRouter = Router();
 
@@ -35,15 +37,20 @@ receiptsRouter.post('/upload', async (req, res, next) => {
 
     const oauth2Client = await getOAuth2Client({ userId });
 
-    const userDoc = await db.collection('users').doc(userId).get();
-    const receiptsFolderId = (userDoc.data() as Record<string, unknown> | undefined)
+    const userRef = db.collection('users').doc(userId);
+    const userDoc = await userRef.get();
+    let receiptsFolderId = (userDoc.data() as Record<string, unknown> | undefined)
       ?.receiptsFolderId as string | undefined;
 
     if (!receiptsFolderId) {
-      res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'No receipts folder configured for this user' },
+      const rootFolderId = await ensureCashflowDriveRootFolder({ oauth2Client, userId });
+      const { folderId } = await createFolder({
+        name: 'Cashflow – Receipts',
+        oauth2Client,
+        parentFolderId: rootFolderId,
       });
-      return;
+      receiptsFolderId = folderId;
+      await userRef.update({ receiptsFolderId, updatedAt: FieldValue.serverTimestamp() });
     }
 
     const contentBuffer = Buffer.from(fileContent, 'base64');
@@ -109,6 +116,17 @@ receiptsRouter.get(
   },
 );
 
+receiptsRouter.post('/:id/cancel-processing', async (req, res, next) => {
+  try {
+    const { userId } = req as unknown as AuthenticatedRequest;
+    const receiptId = req.params.id as string;
+    await requestCancelReceiptProcessing({ receiptId, userId });
+    res.json({ data: { cancelled: true } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 receiptsRouter.get('/:id', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
@@ -162,6 +180,17 @@ receiptsRouter.post('/:id/rematch', async (req, res, next) => {
     const receiptId = req.params.id as string;
     const suggestions = await rematch({ receiptId, userId });
     res.json({ data: suggestions });
+  } catch (error) {
+    next(error);
+  }
+});
+
+receiptsRouter.post('/:id/reprocess', async (req, res, next) => {
+  try {
+    const { userId } = req as unknown as AuthenticatedRequest;
+    const receiptId = req.params.id as string;
+    const receipt = await processReceipt({ receiptId, userId });
+    res.json({ data: receipt });
   } catch (error) {
     next(error);
   }

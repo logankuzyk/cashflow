@@ -10,7 +10,9 @@ import {
   type Item,
   type Transaction,
   type TransactionFilters,
+  type TransactionResponse,
   type TransactionSummaryParams,
+  type UpdateTransactionRequest,
   accountDoc,
   categoryDoc,
   itemDoc,
@@ -66,6 +68,20 @@ function buildCategoryNamePath(
   return cat.path.map((pathId) => byId.get(pathId)?.name ?? 'Unknown');
 }
 
+/** Leaf label for list/detail API; categoryPath stores name segments root→leaf. */
+function categoryNameForTransaction(
+  txn: Transaction,
+  categoryById: Map<string, Category>,
+): string | null {
+  if (!txn.categoryId) {
+    return null;
+  }
+  if (txn.categoryPath.length > 0) {
+    return txn.categoryPath[txn.categoryPath.length - 1] ?? null;
+  }
+  return categoryById.get(txn.categoryId)?.name ?? null;
+}
+
 export async function getTransactions({
   cursor,
   filters,
@@ -76,7 +92,7 @@ export async function getTransactions({
   filters?: TransactionFilters;
   limit?: number;
   userId: string;
-}): Promise<{ nextCursor: string | null; transactions: Transaction[] }> {
+}): Promise<{ nextCursor: string | null; transactions: TransactionResponse[] }> {
   const col = transactionsCollection(userId).withConverter(transactionConverter);
   let query: Query<Transaction> = col;
 
@@ -90,7 +106,7 @@ export async function getTransactions({
     query = query.where('accountId', '==', filters.accountId);
   }
   if (filters?.categoryId) {
-    query = query.where('categoryPath', 'array-contains', filters.categoryId);
+    query = query.where('categoryId', '==', filters.categoryId);
   }
   if (filters?.status) {
     query = query.where('status', '==', filters.status);
@@ -132,9 +148,17 @@ export async function getTransactions({
     );
   }
 
+  const categoryById = new Map(
+    (await fetchAllCategories(userId)).map((c) => [c.id, c]),
+  );
+  const enriched: TransactionResponse[] = transactions.map((t) => ({
+    ...t,
+    categoryName: categoryNameForTransaction(t, categoryById),
+  }));
+
   return {
     nextCursor: hasMore ? transactions[transactions.length - 1]?.id ?? null : null,
-    transactions,
+    transactions: enriched,
   };
 }
 
@@ -190,10 +214,15 @@ export async function getTransactionById({
     ? Math.round((transaction.amount - itemsTotal) * 100) / 100
     : null;
 
+  const categoryById = new Map(
+    (await fetchAllCategories(userId)).map((c) => [c.id, c]),
+  );
+
   return {
     ...transaction,
     accountName,
     amountDiscrepancy,
+    categoryName: categoryNameForTransaction(transaction, categoryById),
     items,
     receiptStatus,
     statementFileName,
@@ -205,7 +234,7 @@ export async function updateTransaction({
   transactionId,
   userId,
 }: {
-  data: { categoryId?: string | null; merchant?: string; notes?: string; status?: string };
+  data: UpdateTransactionRequest;
   transactionId: string;
   userId: string;
 }): Promise<Transaction> {
@@ -216,7 +245,28 @@ export async function updateTransaction({
     throw AppError.notFound(`Transaction ${transactionId} not found`);
   }
 
+  const current = snap.data()!;
   const updates: Record<string, unknown> = { updatedAt: FieldValue.serverTimestamp() };
+
+  if (data.isTransfer === false && current.isTransfer) {
+    const counterpartId = current.counterpartTransactionId;
+    const batch = db.batch();
+    batch.update(ref, {
+      counterpartTransactionId: null,
+      isTransfer: false,
+      transferGroupId: null,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    if (counterpartId) {
+      batch.update(transactionsCollection(userId).doc(counterpartId), {
+        counterpartTransactionId: null,
+        isTransfer: false,
+        transferGroupId: null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
 
   if (data.categoryId !== undefined) {
     if (data.categoryId !== null) {
@@ -243,7 +293,9 @@ export async function updateTransaction({
   if (data.status !== undefined) updates.status = data.status;
   if (data.merchant !== undefined) updates.merchant = data.merchant;
 
-  await ref.update(updates);
+  if (Object.keys(updates).length > 1) {
+    await ref.update(updates);
+  }
 
   const updatedSnap = await ref.withConverter(transactionConverter).get();
   return updatedSnap.data()! as Transaction;
@@ -377,7 +429,7 @@ export async function bulkCategorize({
   return { notFound, skippedHasItems, updated };
 }
 
-type SummaryRow = {
+export type SummaryRow = {
   groupKey: string;
   groupLabel: string;
   net: number;
@@ -410,7 +462,9 @@ export async function getTransactionSummary({
   }
 
   const snapshot = await query.get();
-  const transactions = snapshot.docs.map((d) => d.data());
+  const transactions = snapshot.docs
+    .map((d) => d.data())
+    .filter((t) => !t.isTransfer);
 
   const [allCategories, allItems] = await (async () => {
     const hasItemized = transactions.some((t) => t.itemCount > 0);
