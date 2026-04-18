@@ -4,7 +4,7 @@ export type Account = {
   id: string;
   name: string;
   institution: string;
-  type: 'checking' | 'credit_card' | 'savings';
+  type: 'checking' | 'credit_card' | 'investment' | 'savings';
   currency: string;
   expenseSign: 'negative' | 'positive';
   driveFolderId: string;
@@ -40,7 +40,7 @@ type PaginatedResponse<T> = {
 export type CreateAccountRequest = {
   name: string;
   institution: string;
-  type: 'checking' | 'credit_card' | 'savings';
+  type: 'checking' | 'credit_card' | 'investment' | 'savings';
   currency?: string;
   expenseSign: 'negative' | 'positive';
 };

@@ -20,12 +20,21 @@ export type SpendingByCategory = {
 };
 
 export type SpendingOverTime = {
+  endPeriodBalance: number | null;
   groupKey: string;
   groupLabel: string;
   totalIncome: number;
   totalExpenses: number;
   net: number;
   transactionCount: number;
+};
+
+export type MonthEndBalance = {
+  isPartial: boolean;
+  monthEnd: string;
+  monthLabel: string;
+  monthStart: string;
+  totalBalance: number | null;
 };
 
 export type Forecast = {
@@ -44,6 +53,31 @@ export type AccountOverview = {
   totalExpenses: number;
   net: number;
   transactionCount: number;
+};
+
+export type NetWorthSymbolBreakdown = {
+  avgBookCost: number | null;
+  marketValue: number;
+  quantity: number;
+  symbol: string;
+};
+
+export type NetWorthSnapshot = {
+  asOf: string;
+  bankAndSavingsTotal: number;
+  creditCardDebt: number;
+  holdings: NetWorthSymbolBreakdown[];
+  investmentsCashTotal: number;
+  investmentsPositionsTotal: number;
+  investmentsTotal: number;
+  isPartial: boolean;
+  total: number;
+};
+
+export type NetWorthPeriod = {
+  deltaTotal: number;
+  periodEnd: NetWorthSnapshot;
+  periodStart: NetWorthSnapshot;
 };
 
 export const dashboardApi = {
@@ -67,5 +101,11 @@ export const dashboardApi = {
   },
   accountsOverview() {
     return api.get<{ data: AccountOverview[] }>('/dashboard/accounts-overview');
+  },
+  monthEndBalances(params?: { dateFrom?: string; dateTo?: string }) {
+    return api.get<{ data: MonthEndBalance[] }>('/dashboard/month-end-balances', params);
+  },
+  netWorth(params?: { dateFrom?: string; dateTo?: string }) {
+    return api.get<{ data: NetWorthPeriod }>('/dashboard/net-worth', params);
   },
 };

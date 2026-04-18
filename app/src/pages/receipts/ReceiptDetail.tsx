@@ -10,7 +10,6 @@ import {
   AlertTriangle,
   Check,
   X,
-  Pencil,
   RefreshCw,
   ExternalLink,
   Link2,
@@ -48,6 +47,7 @@ export default function ReceiptDetailPage() {
   const [isRematching, setIsRematching] = useState(false);
   const [isAccepting, setIsAccepting] = useState<string | null>(null);
   const [isRejecting, setIsRejecting] = useState(false);
+  const [isReprocessing, setIsReprocessing] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['receipts', id],
@@ -130,6 +130,20 @@ export default function ReceiptDetailPage() {
     }
   };
 
+  const handleReprocess = async () => {
+    setIsReprocessing(true);
+    try {
+      await receiptsApi.reprocess(id);
+      toast.success('Analysis restarted');
+      queryClient.invalidateQueries({ queryKey: ['receipts', id] });
+    } catch (err) {
+      if (err instanceof ApiError) toast.error(err.message);
+      else toast.error('Failed to reprocess receipt');
+    } finally {
+      setIsReprocessing(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-32">
@@ -167,16 +181,22 @@ export default function ReceiptDetailPage() {
               <ArrowLeft size={16} />
               Back
             </Button>
-            {!isEditing && receipt.status !== 'draft' && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsEditing(true)}
-              >
-                <Pencil size={16} />
-                Edit
-              </Button>
-            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleReprocess}
+              disabled={isReprocessing}
+            >
+              Analyze
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsEditing(true)}
+              disabled={receipt.status === 'draft'}
+            >
+              Edit
+            </Button>
           </div>
         }
       />

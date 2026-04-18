@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Upload, FileText, ChevronDown } from 'lucide-react';
+import { Upload, FileText, ChevronDown, AlertTriangle } from 'lucide-react';
 import { z } from 'zod';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -20,7 +20,8 @@ import { ApiError } from '@/api/client';
 import { usePaginated } from '@/hooks/usePaginated';
 import { formatDate, formatCompactDate } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import { PAGINATION_DEFAULT_LIMIT } from '@/lib/constants';
+import { PAGINATION_DEFAULT_LIMIT, POLL_INTERVAL_MS } from '@/lib/constants';
+import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All Statuses' },
@@ -94,6 +95,18 @@ export default function StatementsListPage() {
         dateFrom: search.dateFrom,
         dateTo: search.dateTo,
       }),
+    {
+      refetchInterval: (query) => {
+        const pages = query.state.data?.pages;
+        if (!pages?.length) {
+          return false;
+        }
+        const rows = pages.flatMap((p) => p.data);
+        return rows.some((s) => s.status === 'pending' || s.status === 'processing')
+          ? POLL_INTERVAL_MS
+          : false;
+      },
+    },
   );
 
   const statements = data?.pages.flatMap((p) => p.data) ?? [];
@@ -128,6 +141,7 @@ export default function StatementsListPage() {
 
       toast.success('Statement uploaded successfully');
       queryClient.invalidateQueries({ queryKey: ['statements'] });
+      invalidateDashboardAndBudgets(queryClient);
       setIsUploadOpen(false);
       setSelectedFile(null);
       form.reset();
@@ -214,6 +228,12 @@ export default function StatementsListPage() {
                   <p className="text-xs text-text-secondary">
                     {accountNameMap.get(s.accountId) ?? 'Unknown Account'}
                   </p>
+                  {s.status === 'error' && s.errorMessage && (
+                    <p className="text-xs text-danger mt-1 flex items-start gap-1">
+                      <AlertTriangle size={12} className="shrink-0 mt-0.5" />
+                      <span className="line-clamp-2">{s.errorMessage}</span>
+                    </p>
+                  )}
                 </div>
               </div>
 

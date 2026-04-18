@@ -43,4 +43,7 @@ export const statementsApi = {
   reprocess(id: string) {
     return api.post<{ data: Statement }>(`/statements/${id}/reprocess`);
   },
+  cancelProcessing(id: string) {
+    return api.post<{ data: { cancelled: boolean } }>(`/statements/${id}/cancel-processing`);
+  },
 };

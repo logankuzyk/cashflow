@@ -9,6 +9,7 @@ import { ResponsiveRadialBar } from '@nivo/radial-bar';
 import { ResponsiveBar } from '@nivo/bar';
 import {
   Pencil,
+  Plus,
   Trash2,
   ChevronRight,
   TrendingUp,
@@ -25,7 +26,7 @@ import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AmountDisplay } from '@/components/domain/AmountDisplay';
-import { budgetsApi } from '@/api/budgets';
+import { budgetsApi, type BudgetPlannedItem } from '@/api/budgets';
 import { ApiError } from '@/api/client';
 import { formatCurrency, formatPercent, formatCompactDate } from '@/lib/format';
 import { cashflowNivoTheme, CHART_COLORS } from '@/lib/nivoTheme';
@@ -39,6 +40,37 @@ const editBudgetSchema = z.object({
 
 type EditBudgetValues = z.infer<typeof editBudgetSchema>;
 
+const plannedItemSchema = z.object({
+  label: z.string().min(1, 'Label is required'),
+  amount: z.coerce.number().positive('Amount must be positive'),
+  dueDay: z.string().optional(),
+});
+
+type PlannedItemFormValues = z.infer<typeof plannedItemSchema>;
+
+function parseDueDay(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === '') {
+    return undefined;
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {
+    return undefined;
+  }
+  const d = Math.floor(n);
+  if (d < 1 || d > 31) {
+    return undefined;
+  }
+  return d;
+}
+
+/** For PATCH: empty input clears due day in Firestore. */
+function parseDueDayForUpdate(raw: string | undefined): number | null | undefined {
+  if (raw === undefined || raw.trim() === '') {
+    return null;
+  }
+  return parseDueDay(raw) ?? null;
+}
+
 const periodLabels: Record<string, string> = {
   monthly: 'Monthly',
   weekly: 'Weekly',
@@ -51,6 +83,9 @@ export default function BudgetDetailPage() {
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [plannedAddOpen, setPlannedAddOpen] = useState(false);
+  const [plannedEditItem, setPlannedEditItem] = useState<BudgetPlannedItem | null>(null);
+  const [plannedDeleteItem, setPlannedDeleteItem] = useState<BudgetPlannedItem | null>(null);
 
   const budgetQuery = useQuery({
     queryKey: ['budgets', id],
@@ -59,6 +94,14 @@ export default function BudgetDetailPage() {
   });
 
   const budget = budgetQuery.data?.data;
+
+  const plannedItemsQuery = useQuery({
+    queryKey: ['budgets', id, 'planned-items'],
+    queryFn: () => budgetsApi.listPlannedItems(id),
+    enabled: !!id,
+  });
+
+  const plannedItems = plannedItemsQuery.data?.data ?? [];
 
   const form = useForm<EditBudgetValues>({
     resolver: zodResolver(editBudgetSchema),
@@ -76,6 +119,72 @@ export default function BudgetDetailPage() {
     },
     onError: (error: Error) => {
       toast.error(error instanceof ApiError ? error.message : 'Failed to update budget');
+    },
+  });
+
+  const plannedForm = useForm<PlannedItemFormValues>({
+    resolver: zodResolver(plannedItemSchema),
+    defaultValues: { label: '', amount: 0, dueDay: '' },
+  });
+
+  const plannedEditForm = useForm<PlannedItemFormValues>({
+    resolver: zodResolver(plannedItemSchema),
+  });
+
+  const createPlannedMutation = useMutation({
+    mutationFn: (values: PlannedItemFormValues) => {
+      const dueDay = parseDueDay(values.dueDay);
+      return budgetsApi.createPlannedItem(id, {
+        amount: values.amount,
+        dueDay: dueDay === undefined ? undefined : dueDay,
+        label: values.label,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['budgets', id, 'planned-items'] });
+      toast.success('Planned item added');
+      setPlannedAddOpen(false);
+      plannedForm.reset({ label: '', amount: 0, dueDay: '' });
+    },
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to add planned item');
+    },
+  });
+
+  const updatePlannedMutation = useMutation({
+    mutationFn: ({
+      itemId,
+      values,
+    }: {
+      itemId: string;
+      values: PlannedItemFormValues;
+    }) => {
+      const dueDay = parseDueDayForUpdate(values.dueDay);
+      return budgetsApi.updatePlannedItem(id, itemId, {
+        amount: values.amount,
+        dueDay,
+        label: values.label,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['budgets', id, 'planned-items'] });
+      toast.success('Planned item updated');
+      setPlannedEditItem(null);
+    },
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to update planned item');
+    },
+  });
+
+  const deletePlannedMutation = useMutation({
+    mutationFn: (itemId: string) => budgetsApi.deletePlannedItem(id, itemId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['budgets', id, 'planned-items'] });
+      toast.success('Planned item removed');
+      setPlannedDeleteItem(null);
+    },
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to remove planned item');
     },
   });
 
@@ -254,6 +363,97 @@ export default function BudgetDetailPage() {
       </div>
 
       {/* Spending History Chart */}
+      <Card className="mt-6">
+        <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
+          <CardTitle>Planned line items</CardTitle>
+          <Button type="button" variant="outline" size="sm" onClick={() => setPlannedAddOpen(true)}>
+            <Plus size={14} /> Add
+          </Button>
+        </div>
+        <CardContent>
+          {plannedItemsQuery.isLoading ? (
+            <div className="flex justify-center py-8">
+              <Spinner />
+            </div>
+          ) : plannedItems.length === 0 ? (
+            <p className="text-sm text-text-secondary">
+              No planned items yet. Add recurring or expected costs to track progress against actual
+              spend in this budget period (matches use memo text when possible).
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {plannedItems.map((item) => {
+                const pct =
+                  item.amount > 0 ? Math.min(100, (item.actualSpend / item.amount) * 100) : 0;
+                const over = item.actualSpend > item.amount;
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border border-border p-3 flex flex-col sm:flex-row sm:items-center gap-3 justify-between"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-text-primary truncate">{item.label}</p>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary mt-1">
+                        <span>
+                          Planned:{' '}
+                          <span className="font-mono text-text-primary">{formatCurrency(item.amount)}</span>
+                        </span>
+                        <span>
+                          Actual:{' '}
+                          <span
+                            className={cn(
+                              'font-mono',
+                              over ? 'text-danger' : 'text-text-primary',
+                            )}
+                          >
+                            {formatCurrency(item.actualSpend)}
+                          </span>
+                        </span>
+                        {item.dueDay != null && <span>Due day: {item.dueDay}</span>}
+                      </div>
+                      <div className="mt-2 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className={cn(
+                            'h-full rounded-full transition-all',
+                            over ? 'bg-danger' : 'bg-accent',
+                          )}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setPlannedEditItem(item);
+                          plannedEditForm.reset({
+                            amount: item.amount,
+                            dueDay: item.dueDay != null ? String(item.dueDay) : '',
+                            label: item.label,
+                          });
+                        }}
+                      >
+                        <Pencil size={14} />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setPlannedDeleteItem(item)}
+                      >
+                        <Trash2 size={14} />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {historyData.length > 0 && (
         <Card>
           <CardTitle className="mb-4">Spending History</CardTitle>
@@ -355,6 +555,172 @@ export default function BudgetDetailPage() {
                 </Button>
               </div>
             </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Add planned item */}
+      <Dialog.Root open={plannedAddOpen} onOpenChange={setPlannedAddOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/60 z-50" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-bg-card border border-border rounded-xl p-6 z-50 shadow-xl">
+            <Dialog.Title className="text-lg font-semibold text-text-primary mb-4">
+              Add planned item
+            </Dialog.Title>
+            <form
+              onSubmit={plannedForm.handleSubmit((v) => createPlannedMutation.mutate(v))}
+              className="space-y-4"
+            >
+              <div>
+                <label className="text-xs text-text-secondary mb-1 block">Label</label>
+                <Input
+                  placeholder="e.g. Rent, Subscription"
+                  error={plannedForm.formState.errors.label?.message}
+                  {...plannedForm.register('label')}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-text-secondary mb-1 block">Amount</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  error={plannedForm.formState.errors.amount?.message}
+                  {...plannedForm.register('amount')}
+                />
+              </div>
+              <div>
+                <label className="text-xs text-text-secondary mb-1 block">
+                  Due day of month (optional)
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={31}
+                  placeholder="1–31"
+                  error={plannedForm.formState.errors.dueDay?.message}
+                  {...plannedForm.register('dueDay')}
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setPlannedAddOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" disabled={createPlannedMutation.isPending}>
+                  {createPlannedMutation.isPending && <Spinner size="sm" />}
+                  Add
+                </Button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Edit planned item */}
+      <Dialog.Root
+        open={!!plannedEditItem}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPlannedEditItem(null);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/60 z-50" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-bg-card border border-border rounded-xl p-6 z-50 shadow-xl">
+            <Dialog.Title className="text-lg font-semibold text-text-primary mb-4">
+              Edit planned item
+            </Dialog.Title>
+            {plannedEditItem && (
+              <form
+                onSubmit={plannedEditForm.handleSubmit((v) =>
+                  updatePlannedMutation.mutate({ itemId: plannedEditItem.id, values: v }),
+                )}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="text-xs text-text-secondary mb-1 block">Label</label>
+                  <Input
+                    error={plannedEditForm.formState.errors.label?.message}
+                    {...plannedEditForm.register('label')}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-text-secondary mb-1 block">Amount</label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    error={plannedEditForm.formState.errors.amount?.message}
+                    {...plannedEditForm.register('amount')}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-text-secondary mb-1 block">
+                    Due day of month (optional)
+                  </label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={31}
+                    placeholder="1–31"
+                    error={plannedEditForm.formState.errors.dueDay?.message}
+                    {...plannedEditForm.register('dueDay')}
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setPlannedEditItem(null)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" size="sm" disabled={updatePlannedMutation.isPending}>
+                    {updatePlannedMutation.isPending && <Spinner size="sm" />}
+                    Save
+                  </Button>
+                </div>
+              </form>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Delete planned item */}
+      <Dialog.Root
+        open={!!plannedDeleteItem}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPlannedDeleteItem(null);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/60 z-50" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm bg-bg-card border border-border rounded-xl p-6 z-50 shadow-xl">
+            <Dialog.Title className="text-lg font-semibold text-text-primary mb-2">
+              Remove planned item
+            </Dialog.Title>
+            <Dialog.Description className="text-sm text-text-secondary mb-6">
+              Remove{' '}
+              <span className="font-medium text-text-primary">{plannedDeleteItem?.label}</span> from
+              this budget?
+            </Dialog.Description>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setPlannedDeleteItem(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={deletePlannedMutation.isPending}
+                onClick={() => {
+                  if (plannedDeleteItem) {
+                    deletePlannedMutation.mutate(plannedDeleteItem.id);
+                  }
+                }}
+              >
+                {deletePlannedMutation.isPending && <Spinner size="sm" />}
+                Remove
+              </Button>
+            </div>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

@@ -23,6 +23,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { categoriesApi } from '@/api/categories';
 import { ApiError } from '@/api/client';
+import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 
 const editSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
@@ -57,6 +58,7 @@ export default function CategoryDetailPage() {
     mutationFn: (data: EditFormValues) => categoriesApi.update(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
+      invalidateDashboardAndBudgets(queryClient);
       toast.success('Category updated');
       setEditOpen(false);
     },
@@ -69,6 +71,7 @@ export default function CategoryDetailPage() {
     mutationFn: () => categoriesApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
+      invalidateDashboardAndBudgets(queryClient);
       toast.success('Category deleted');
       navigate({ to: '/categories' });
     },

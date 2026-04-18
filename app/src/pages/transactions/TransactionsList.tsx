@@ -26,6 +26,7 @@ import {
 } from '@/api/transactions';
 import { accountsApi } from '@/api/accounts';
 import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
+import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 import { formatCompactDate, formatCurrency } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { usePaginated } from '@/hooks/usePaginated';
@@ -217,6 +218,7 @@ export default function TransactionsListPage() {
       );
       setSelectedIds(new Set());
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      invalidateDashboardAndBudgets(queryClient);
     } catch {
       toast.error('Failed to confirm transactions');
     } finally {
@@ -238,6 +240,7 @@ export default function TransactionsListPage() {
       setSelectedIds(new Set());
       setShowCategoryPicker(false);
       queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      invalidateDashboardAndBudgets(queryClient);
     } catch {
       toast.error('Failed to categorize transactions');
     } finally {

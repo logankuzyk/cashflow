@@ -68,6 +68,9 @@ export const receiptsApi = {
   rejectMatch(id: string) {
     return api.post<{ data: Receipt }>(`/receipts/${id}/reject-match`);
   },
+  reprocess(id: string) {
+    return api.post<{ data: ReceiptDetail }>(`/receipts/${id}/reprocess`);
+  },
   rematch(id: string) {
     return api.post<{ data: Array<{ transactionId: string; confidence: number }> }>(
       `/receipts/${id}/rematch`,

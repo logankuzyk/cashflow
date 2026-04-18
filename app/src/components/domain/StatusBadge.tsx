@@ -12,6 +12,7 @@ const statusConfig: Record<string, { label: string; variant: 'success' | 'warnin
   checking: { label: 'Checking', variant: 'default' },
   savings: { label: 'Savings', variant: 'default' },
   credit_card: { label: 'Credit Card', variant: 'default' },
+  investment: { label: 'Investment', variant: 'default' },
 };
 
 type StatusBadgeProps = {

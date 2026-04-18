@@ -39,6 +39,7 @@ import {
 } from '@/api/transactions';
 import { itemsApi, type CreateItemRequest } from '@/api/items';
 import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
+import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 import { formatCurrency, formatDate } from '@/lib/format';
 
 // --- Helpers ---
@@ -114,6 +115,7 @@ export default function TransactionDetailPage() {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
       queryClient.invalidateQueries({ queryKey: ['transactions', 'list'] });
+      invalidateDashboardAndBudgets(queryClient);
     },
   });
 
@@ -167,6 +169,7 @@ export default function TransactionDetailPage() {
       addItemForm.reset();
       setShowAddItem(false);
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
+      invalidateDashboardAndBudgets(queryClient);
     },
     onError: () => toast.error('Failed to add item'),
   });
@@ -178,6 +181,7 @@ export default function TransactionDetailPage() {
       toast.success('Item updated');
       setEditingItemId(null);
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
+      invalidateDashboardAndBudgets(queryClient);
     },
     onError: () => toast.error('Failed to update item'),
   });
@@ -187,6 +191,7 @@ export default function TransactionDetailPage() {
     onSuccess: () => {
       toast.success('Item deleted');
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
+      invalidateDashboardAndBudgets(queryClient);
     },
     onError: () => toast.error('Failed to delete item'),
   });
@@ -198,6 +203,7 @@ export default function TransactionDetailPage() {
       toast.success(`Categorized ${result.data.updated.length} item(s)`);
       setShowBulkCatItems(false);
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
+      invalidateDashboardAndBudgets(queryClient);
     },
     onError: () => toast.error('Failed to categorize items'),
   });

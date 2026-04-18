@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   Clock,
   CheckCircle2,
+  Ban,
 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { StatusBadge } from '@/components/domain/StatusBadge';
@@ -21,6 +22,7 @@ import { ApiError } from '@/api/client';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { POLL_INTERVAL_MS } from '@/lib/constants';
+import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 
 const STATUS_ICON: Record<string, typeof CheckCircle2> = {
   pending: Clock,
@@ -34,7 +36,9 @@ export default function StatementDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isReprocessing, setIsReprocessing] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [showReprocessConfirm, setShowReprocessConfirm] = useState(false);
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['statements', id],
@@ -55,6 +59,8 @@ export default function StatementDetailPage() {
       await statementsApi.reprocess(id);
       toast.success('Reprocessing started');
       queryClient.invalidateQueries({ queryKey: ['statements', id] });
+      queryClient.invalidateQueries({ queryKey: ['statements'] });
+      invalidateDashboardAndBudgets(queryClient);
     } catch (err) {
       if (err instanceof ApiError) {
         toast.error(err.message);
@@ -63,6 +69,26 @@ export default function StatementDetailPage() {
       }
     } finally {
       setIsReprocessing(false);
+    }
+  };
+
+  const handleCancelProcessing = async () => {
+    setShowCancelConfirm(false);
+    setIsCancelling(true);
+    try {
+      await statementsApi.cancelProcessing(id);
+      toast.success('Processing will stop shortly');
+      queryClient.invalidateQueries({ queryKey: ['statements', id] });
+      queryClient.invalidateQueries({ queryKey: ['statements'] });
+      invalidateDashboardAndBudgets(queryClient);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        toast.error(err.message);
+      } else {
+        toast.error('Failed to cancel processing');
+      }
+    } finally {
+      setIsCancelling(false);
     }
   };
 
@@ -113,6 +139,17 @@ export default function StatementDetailPage() {
               >
                 <ExternalLink size={16} />
                 View in Drive
+              </Button>
+            )}
+            {isProcessing && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowCancelConfirm(true)}
+                disabled={isCancelling}
+              >
+                {isCancelling ? <Spinner size="sm" /> : <Ban size={16} />}
+                Cancel processing
               </Button>
             )}
             <Button
@@ -239,6 +276,40 @@ export default function StatementDetailPage() {
                 onClick={handleReprocess}
               >
                 Reprocess
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showCancelConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-black/60"
+            onClick={() => setShowCancelConfirm(false)}
+          />
+          <div className="relative bg-bg-card border border-border rounded-2xl w-full max-w-sm p-6 z-10">
+            <h2 className="text-lg font-semibold text-text-primary mb-2">
+              Cancel processing?
+            </h2>
+            <p className="text-sm text-text-secondary mb-4">
+              Import will stop after the current step. The statement will be marked as an error;
+              you can reprocess it when you are ready.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                className="flex-1"
+                onClick={() => setShowCancelConfirm(false)}
+              >
+                Keep processing
+              </Button>
+              <Button
+                variant="destructive"
+                className="flex-1"
+                onClick={handleCancelProcessing}
+              >
+                Stop processing
               </Button>
             </div>
           </div>

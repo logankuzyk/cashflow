@@ -38,7 +38,7 @@ const editAccountSchema = z.object({
   }),
   institution: z.string().min(1, 'Institution is required'),
   name: z.string().min(1, 'Name is required'),
-  type: z.enum(['checking', 'savings', 'credit_card'], {
+  type: z.enum(['checking', 'savings', 'credit_card', 'investment'], {
     required_error: 'Account type is required',
   }),
 });
@@ -49,6 +49,7 @@ const typeOptions = [
   { value: 'checking', label: 'Checking' },
   { value: 'savings', label: 'Savings' },
   { value: 'credit_card', label: 'Credit Card' },
+  { value: 'investment', label: 'Investment' },
 ];
 
 export default function AccountDetailPage() {

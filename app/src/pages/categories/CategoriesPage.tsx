@@ -25,6 +25,7 @@ import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
 import { ApiError } from '@/api/client';
+import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 import { cn } from '@/lib/cn';
 
 const categoryFormSchema = z.object({
@@ -194,6 +195,7 @@ export default function CategoriesPage() {
       categoriesApi.create({ name: data.name, parentId: data.parentId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
+      invalidateDashboardAndBudgets(queryClient);
       toast.success('Category created');
       closeDialog();
     },
@@ -207,6 +209,7 @@ export default function CategoriesPage() {
       categoriesApi.update(id, { name: data.name, parentId: data.parentId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
+      invalidateDashboardAndBudgets(queryClient);
       toast.success('Category updated');
       closeDialog();
     },
@@ -219,6 +222,7 @@ export default function CategoriesPage() {
     mutationFn: (id: string) => categoriesApi.delete(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
+      invalidateDashboardAndBudgets(queryClient);
       toast.success('Category deleted');
       setDeleteTarget(null);
     },

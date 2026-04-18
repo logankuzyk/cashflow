@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
+import { ResponsiveBar } from '@nivo/bar';
 import { ResponsiveLine } from '@nivo/line';
 import { ResponsivePie } from '@nivo/pie';
 import { AlertTriangle, TrendingUp } from 'lucide-react';
@@ -65,24 +66,45 @@ export default function DashboardPage() {
     queryFn: () => budgetsApi.report(),
   });
 
+  const monthEndBalancesQuery = useQuery({
+    queryKey: ['dashboard', 'month-end-balances', { dateFrom, dateTo }],
+    queryFn: () => dashboardApi.monthEndBalances({ dateFrom, dateTo }),
+  });
+
+  const netWorthQuery = useQuery({
+    queryKey: ['dashboard', 'net-worth', { dateFrom, dateTo }],
+    queryFn: () => dashboardApi.netWorth({ dateFrom, dateTo }),
+  });
+
   const overview = overviewQuery.data?.data;
   const spendingData = spendingOverTimeQuery.data?.data;
   const categoryData = categoryQuery.data?.data;
   const accounts = accountsQuery.data?.data;
   const budgetReport = budgetReportQuery.data?.data;
+  const monthEndBalances = monthEndBalancesQuery.data?.data;
+  const netWorthPeriod = netWorthQuery.data?.data;
 
-  const lineData = useMemo(() => {
+  const barData = useMemo(() => {
     if (!spendingData) return [];
+    return spendingData.map((d) => ({
+      expenses: Math.abs(d.totalExpenses),
+      groupLabel: d.groupLabel,
+      income: d.totalIncome,
+    }));
+  }, [spendingData]);
+
+  const balanceLineData = useMemo(() => {
+    if (!spendingData?.length) return [];
+    const hasAllBalances = spendingData.every((d) => d.endPeriodBalance != null);
+    if (!hasAllBalances) return [];
     return [
       {
-        id: 'Income',
-        color: CHART_COLORS.income,
-        data: spendingData.map((d) => ({ x: d.groupLabel, y: d.totalIncome })),
-      },
-      {
-        id: 'Expenses',
-        color: CHART_COLORS.expense,
-        data: spendingData.map((d) => ({ x: d.groupLabel, y: Math.abs(d.totalExpenses) })),
+        color: '#9CA3AF',
+        data: spendingData.map((d) => ({
+          x: d.groupLabel,
+          y: d.endPeriodBalance as number,
+        })),
+        id: 'Balance',
       },
     ];
   }, [spendingData]);
@@ -90,12 +112,17 @@ export default function DashboardPage() {
   const pieData = useMemo(() => {
     if (!categoryData) return [];
     const sorted = [...categoryData]
-      .sort((a, b) => Math.abs(b.totalExpenses) - Math.abs(a.totalExpenses))
+      .sort(
+        (a, b) =>
+          Math.abs(b.totalExpenses) +
+          Math.abs(b.totalIncome) -
+          (Math.abs(a.totalExpenses) + Math.abs(a.totalIncome)),
+      )
       .slice(0, 8);
     return sorted.map((c, i) => ({
       id: c.categoryName || 'Uncategorized',
       label: c.categoryName || 'Uncategorized',
-      value: Math.abs(c.totalExpenses),
+      value: Math.abs(c.totalExpenses) + Math.abs(c.totalIncome),
       color: c.categoryId === 'uncategorized'
         ? CHART_COLORS.warning
         : CHART_COLORS.categories[i % CHART_COLORS.categories.length],
@@ -190,6 +217,107 @@ export default function DashboardPage() {
         </div>
       )}
 
+      <ErrorBoundary level="widget">
+        <Card className="mb-4">
+          <CardTitle className="mb-2">Net worth</CardTitle>
+          <CardContent>
+            <p className="text-xs text-text-secondary mb-4">
+              From imported statement balances and brokerage holdings (statement values only—not live market data).
+            </p>
+            {netWorthQuery.isLoading ? (
+              <div className="flex justify-center py-8">
+                <Spinner />
+              </div>
+            ) : netWorthPeriod ? (
+              <div className="space-y-4">
+                {(netWorthPeriod.periodStart.isPartial || netWorthPeriod.periodEnd.isPartial) && (
+                  <p className="text-xs text-amber-500 flex items-center gap-1">
+                    <AlertTriangle size={14} />
+                    Some accounts lack a processed statement on or before these dates—totals may be incomplete.
+                  </p>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <p className="text-xs text-text-secondary mb-1">Start ({netWorthPeriod.periodStart.asOf})</p>
+                    <p className="text-lg font-semibold font-mono text-text-primary">
+                      {formatCurrency(netWorthPeriod.periodStart.total)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-text-secondary mb-1">End ({netWorthPeriod.periodEnd.asOf})</p>
+                    <p className="text-lg font-semibold font-mono text-text-primary">
+                      {formatCurrency(netWorthPeriod.periodEnd.total)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-text-secondary mb-1">Change</p>
+                    <p
+                      className={cn(
+                        'text-lg font-semibold font-mono',
+                        netWorthPeriod.deltaTotal >= 0 ? 'text-accent' : 'text-danger',
+                      )}
+                    >
+                      {netWorthPeriod.deltaTotal >= 0 ? '+' : ''}
+                      {formatCurrency(netWorthPeriod.deltaTotal)}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm border-t border-border-subtle pt-4">
+                  <div>
+                    <p className="font-medium text-text-primary mb-2">End of period — cash (bank &amp; savings)</p>
+                    <AmountDisplay amount={netWorthPeriod.periodEnd.bankAndSavingsTotal} colorize={false} />
+                    <p className="font-medium text-text-primary mt-3 mb-1">Credit cards (owed)</p>
+                    <AmountDisplay amount={-netWorthPeriod.periodEnd.creditCardDebt} colorize={false} />
+                    <p className="font-medium text-text-primary mt-3 mb-1">Investments total</p>
+                    <p className="text-text-secondary text-xs mb-1">
+                      Cash in brokerage: {formatCurrency(netWorthPeriod.periodEnd.investmentsCashTotal)} ·
+                      Positions: {formatCurrency(netWorthPeriod.periodEnd.investmentsPositionsTotal)}
+                    </p>
+                    <AmountDisplay amount={netWorthPeriod.periodEnd.investmentsTotal} colorize={false} />
+                  </div>
+                  <div>
+                    <p className="font-medium text-text-primary mb-2">Holdings at end (by symbol)</p>
+                    {netWorthPeriod.periodEnd.holdings.length === 0 ? (
+                      <p className="text-text-secondary text-xs">
+                        No symbol-level holdings on statements for this date. Upload an investment statement with a
+                        positions table, or totals may appear only in investments total.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="text-left text-text-secondary border-b border-border-subtle">
+                              <th className="py-1 pr-2">Symbol</th>
+                              <th className="py-1 pr-2">Qty</th>
+                              <th className="py-1 pr-2">Value</th>
+                              <th className="py-1">Avg book</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {netWorthPeriod.periodEnd.holdings.map((row) => (
+                              <tr key={row.symbol} className="border-b border-border-subtle/50">
+                                <td className="py-1.5 pr-2 font-mono">{row.symbol}</td>
+                                <td className="py-1.5 pr-2 font-mono">{row.quantity}</td>
+                                <td className="py-1.5 pr-2 font-mono">{formatCurrency(row.marketValue)}</td>
+                                <td className="py-1.5 font-mono text-text-secondary">
+                                  {row.avgBookCost != null ? formatCurrency(row.avgBookCost) : '—'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="text-text-secondary text-sm">Unable to load net worth.</p>
+            )}
+          </CardContent>
+        </Card>
+      </ErrorBoundary>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
         {/* Spending Over Time */}
         <ErrorBoundary level="widget">
@@ -214,40 +342,83 @@ export default function DashboardPage() {
             </div>
           </div>
           <CardContent>
-            <div className="h-64">
-              {spendingOverTimeQuery.isLoading ? (
-                <div className="flex items-center justify-center h-full">
-                  <Spinner />
+            <div className="space-y-2">
+              <div className="h-52">
+                {spendingOverTimeQuery.isLoading ? (
+                  <div className="flex items-center justify-center h-full">
+                    <Spinner />
+                  </div>
+                ) : barData.length > 0 ? (
+                  <ResponsiveBar
+                    data={barData}
+                    theme={cashflowNivoTheme}
+                    indexBy="groupLabel"
+                    keys={['income', 'expenses']}
+                    margin={{ top: 10, right: 12, bottom: 28, left: 52 }}
+                    padding={0.35}
+                    groupMode="stacked"
+                    colors={[CHART_COLORS.income, CHART_COLORS.expense]}
+                    axisBottom={{
+                      tickRotation: -45,
+                      tickSize: 0,
+                      tickPadding: 6,
+                    }}
+                    axisLeft={{
+                      tickSize: 0,
+                      tickPadding: 8,
+                      format: (v) =>
+                        `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
+                    }}
+                    enableGridX={false}
+                    labelSkipWidth={20}
+                    labelSkipHeight={16}
+                    enableLabel={false}
+                  />
+                ) : (
+                  <p className="text-center text-text-secondary text-sm pt-16">No data</p>
+                )}
+              </div>
+              {balanceLineData.length > 0 ? (
+                <div className="h-36">
+                  <p className="text-xs text-text-secondary mb-1">End-of-period balance (all accounts)</p>
+                  <ResponsiveLine
+                    data={balanceLineData}
+                    theme={cashflowNivoTheme}
+                    margin={{ top: 8, right: 12, bottom: 24, left: 52 }}
+                    xScale={{ type: 'point' }}
+                    yScale={{ type: 'linear', max: 'auto', min: 'auto' }}
+                    colors={['#9CA3AF']}
+                    pointSize={4}
+                    pointBorderWidth={1}
+                    enableArea={false}
+                    useMesh={true}
+                    enableGridX={false}
+                    axisBottom={{
+                      tickRotation: -45,
+                      tickSize: 0,
+                      tickPadding: 4,
+                    }}
+                    axisLeft={{
+                      tickSize: 0,
+                      tickPadding: 8,
+                      format: (v) =>
+                        `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
+                    }}
+                  />
                 </div>
-              ) : lineData.length > 0 ? (
-                <ResponsiveLine
-                  data={lineData}
-                  theme={cashflowNivoTheme}
-                  margin={{ top: 10, right: 20, bottom: 30, left: 60 }}
-                  xScale={{ type: 'point' }}
-                  yScale={{ type: 'linear', min: 0, max: 'auto' }}
-                  colors={[CHART_COLORS.income, CHART_COLORS.expense]}
-                  enableArea={true}
-                  areaOpacity={0.1}
-                  pointSize={6}
-                  pointBorderWidth={2}
-                  pointBorderColor={{ from: 'serieColor' }}
-                  pointColor="#242424"
-                  useMesh={true}
-                  enableGridX={false}
-                  axisBottom={{
-                    tickRotation: -45,
-                    tickSize: 0,
-                    tickPadding: 8,
-                  }}
-                  axisLeft={{
-                    tickSize: 0,
-                    tickPadding: 8,
-                    format: (v) => `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
-                  }}
-                />
-              ) : (
-                <p className="text-center text-text-secondary text-sm pt-20">No data</p>
+              ) : spendingData && spendingData.length > 0 ? (
+                <p className="text-xs text-text-secondary px-1">
+                  Balance line appears when each account has a processed statement with closing balance before this range.
+                </p>
+              ) : null}
+              {monthEndBalances && monthEndBalances.length > 0 && (
+                <div className="text-xs text-text-secondary border-t border-border-subtle pt-2 mt-1">
+                  <span className="font-medium text-text-primary">Month-end totals: </span>
+                  {monthEndBalances
+                    .filter((m) => m.totalBalance != null)
+                    .map((m) => `${m.monthLabel}: ${formatCurrency(m.totalBalance!)}`)
+                    .join(' · ') || 'Add statement closing balances to see month-end totals.'}
+                </div>
               )}
             </div>
           </CardContent>
