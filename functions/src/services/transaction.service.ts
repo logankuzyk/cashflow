@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 
-import { FieldValue, type Query } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  type Query,
+  type QueryDocumentSnapshot,
+} from 'firebase-admin/firestore';
 
 import { AppError } from '@src/api/errors.js';
 import { db } from '@src/config/firebase.js';
@@ -56,7 +60,7 @@ function receiptsCollection(userId: string) {
 
 async function fetchAllCategories(userId: string): Promise<Category[]> {
   const snap = await categoriesCollection(userId).withConverter(categoryConverter).get();
-  return snap.docs.map((d) => d.data() as Category);
+  return snap.docs.map((d) => d.data());
 }
 
 function buildCategoryNamePath(
@@ -80,6 +84,141 @@ function categoryNameForTransaction(
     return txn.categoryPath[txn.categoryPath.length - 1] ?? null;
   }
   return categoryById.get(txn.categoryId)?.name ?? null;
+}
+
+const cadCurrencyFormatter = new Intl.NumberFormat('en-CA', {
+  currency: 'CAD',
+  style: 'currency',
+});
+
+function formatCadAmount(amount: number): string {
+  return cadCurrencyFormatter.format(amount);
+}
+
+async function fetchAccountNamesForIds(
+  userId: string,
+  accountIds: string[],
+): Promise<Map<string, string>> {
+  const uniqueIds = [...new Set(accountIds)].filter(Boolean);
+  if (uniqueIds.length === 0) {
+    return new Map();
+  }
+  const col = accountsCollection(userId).withConverter(accountConverter);
+  const refs = uniqueIds.map((id) => col.doc(id));
+  const snaps = await db.getAll(...refs);
+  const byId = new Map<string, string>();
+  for (const snap of snaps) {
+    if (snap.exists) {
+      const account = accountConverter.fromFirestore(
+        snap as QueryDocumentSnapshot,
+      );
+      byId.set(snap.id, account.name);
+    }
+  }
+  return byId;
+}
+
+async function fetchTransactionsByIdsForUser(
+  userId: string,
+  transactionIds: string[],
+): Promise<Map<string, Transaction>> {
+  const uniqueIds = [...new Set(transactionIds)].filter(Boolean);
+  if (uniqueIds.length === 0) {
+    return new Map();
+  }
+  const col = transactionsCollection(userId).withConverter(transactionConverter);
+  const refs = uniqueIds.map((id) => col.doc(id));
+  const snaps = await db.getAll(...refs);
+  const byId = new Map<string, Transaction>();
+  for (const snap of snaps) {
+    if (snap.exists) {
+      byId.set(snap.id, snap.data() as Transaction);
+    }
+  }
+  return byId;
+}
+
+/**
+ * One list row per linked transfer pair. `anchor` is whichever leg appears first in date-desc order.
+ * Exported for unit tests.
+ */
+export function buildMergedTransferListRow(
+  anchor: Transaction,
+  other: Transaction,
+  accountNameById: Map<string, string>,
+): Transaction & { isListTransferAggregate: true } {
+  let outflow: Transaction;
+  if (anchor.amount < 0) {
+    outflow = anchor;
+  } else if (other.amount < 0) {
+    outflow = other;
+  } else {
+    outflow = anchor.id < other.id ? anchor : other;
+  }
+  const inflow = outflow.id === anchor.id ? other : anchor;
+  const fromName = accountNameById.get(outflow.accountId) ?? 'Account';
+  const toName = accountNameById.get(inflow.accountId) ?? 'Account';
+  const magnitude = Math.abs(outflow.amount);
+  const description = `${fromName} → ${toName} · ${formatCadAmount(magnitude)}`;
+  const status =
+    anchor.status === 'confirmed' && other.status === 'confirmed' ? 'confirmed' : 'draft';
+
+  return {
+    ...outflow,
+    amount: magnitude,
+    categoryId: null,
+    categoryPath: [],
+    counterpartTransactionId: inflow.id,
+    date: anchor.date,
+    description,
+    isListTransferAggregate: true,
+    isTransfer: true,
+    itemCount: 0,
+    itemsTotal: null,
+    merchant: 'Transfer',
+    notes: '',
+    rawAmount: magnitude,
+    receiptId: null,
+    status,
+  };
+}
+
+/** Exported for unit tests. */
+export function mergeTransferPairsForTransactionList(
+  ordered: Transaction[],
+  byId: Map<string, Transaction>,
+  accountNameById: Map<string, string>,
+): Transaction[] {
+  const consumed = new Set<string>();
+  const result: Transaction[] = [];
+
+  for (const txn of ordered) {
+    if (consumed.has(txn.id)) {
+      continue;
+    }
+
+    if (
+      txn.isTransfer &&
+      txn.transferGroupId &&
+      txn.counterpartTransactionId
+    ) {
+      const partner = byId.get(txn.counterpartTransactionId);
+      if (
+        partner &&
+        partner.isTransfer &&
+        partner.transferGroupId === txn.transferGroupId
+      ) {
+        consumed.add(txn.id);
+        consumed.add(partner.id);
+        result.push(buildMergedTransferListRow(txn, partner, accountNameById));
+        continue;
+      }
+    }
+
+    result.push(txn);
+  }
+
+  return result;
 }
 
 export async function getTransactions({
@@ -132,32 +271,71 @@ export async function getTransactions({
   }
 
   const snapshot = await query.limit(limit + 1).get();
-  let transactions = snapshot.docs.map((d) => d.data());
-  const hasMore = transactions.length > limit;
+  let pageRows = snapshot.docs.map((document) => document.data());
+  const hasMore = pageRows.length > limit;
 
   if (hasMore) {
-    transactions = transactions.slice(0, limit);
+    pageRows = pageRows.slice(0, limit);
   }
 
+  const nextCursor = hasMore ? pageRows[pageRows.length - 1]?.id ?? null : null;
+
+  let transactions = pageRows;
   if (filters?.search) {
     const term = filters.search.toLowerCase();
     transactions = transactions.filter(
-      (t) =>
-        t.description.toLowerCase().includes(term) ||
-        t.merchant.toLowerCase().includes(term),
+      (transaction) =>
+        transaction.description.toLowerCase().includes(term) ||
+        transaction.merchant.toLowerCase().includes(term),
     );
   }
 
-  const categoryById = new Map(
-    (await fetchAllCategories(userId)).map((c) => [c.id, c]),
+  const byId = new Map(transactions.map((transaction) => [transaction.id, transaction]));
+  const missingCounterpartIds = [
+    ...new Set(
+      transactions.flatMap((transaction) => {
+        const counterpartId = transaction.counterpartTransactionId;
+        if (
+          !transaction.isTransfer ||
+          counterpartId === null ||
+          byId.has(counterpartId)
+        ) {
+          return [];
+        }
+        return [counterpartId];
+      }),
+    ),
+  ];
+  if (missingCounterpartIds.length > 0) {
+    const fetched = await fetchTransactionsByIdsForUser(userId, missingCounterpartIds);
+    for (const [transactionId, doc] of fetched) {
+      byId.set(transactionId, doc);
+    }
+  }
+
+  const accountNameById = await fetchAccountNamesForIds(
+    userId,
+    [...byId.values()].map((transaction) => transaction.accountId),
   );
-  const enriched: TransactionResponse[] = transactions.map((t) => ({
-    ...t,
-    categoryName: categoryNameForTransaction(t, categoryById),
-  }));
+  transactions = mergeTransferPairsForTransactionList(transactions, byId, accountNameById);
+
+  const categoryById = new Map(
+    (await fetchAllCategories(userId)).map((category) => [category.id, category]),
+  );
+  const enriched: TransactionResponse[] = transactions.map((transaction) => {
+    const isListTransferAggregate =
+      'isListTransferAggregate' in transaction &&
+      transaction.isListTransferAggregate === true;
+    return {
+      ...transaction,
+      categoryName: isListTransferAggregate
+        ? 'Transfer'
+        : categoryNameForTransaction(transaction, categoryById),
+    };
+  });
 
   return {
-    nextCursor: hasMore ? transactions[transactions.length - 1]?.id ?? null : null,
+    nextCursor,
     transactions: enriched,
   };
 }
@@ -179,14 +357,10 @@ export async function getTransactionById({
   }
   const transaction = snap.data()!;
 
-  const [accountSnap, statementSnap, itemsSnap] = await Promise.all([
+  const [accountSnap, itemsSnap] = await Promise.all([
     accountsCollection(userId)
       .doc(transaction.accountId)
       .withConverter(accountConverter)
-      .get(),
-    statementsCollection(userId)
-      .doc(transaction.statementId)
-      .withConverter(statementConverter)
       .get(),
     itemsCollection(userId)
       .where('transactionId', '==', transactionId)
@@ -194,9 +368,19 @@ export async function getTransactionById({
       .get(),
   ]);
 
+  let statementFileName: string | undefined;
+  if (transaction.statementId) {
+    const statementSnap = await statementsCollection(userId)
+      .doc(transaction.statementId)
+      .withConverter(statementConverter)
+      .get();
+    if (statementSnap.exists) {
+      statementFileName = statementSnap.data()!.fileName;
+    }
+  }
+
   const accountName = accountSnap.exists ? accountSnap.data()!.name : undefined;
-  const statementFileName = statementSnap.exists ? statementSnap.data()!.fileName : undefined;
-  const items: Item[] = itemsSnap.docs.map((d) => d.data() as Item);
+  const items: Item[] = itemsSnap.docs.map((d) => d.data());
 
   let receiptStatus: string | null = null;
   if (transaction.receiptId) {
@@ -298,7 +482,7 @@ export async function updateTransaction({
   }
 
   const updatedSnap = await ref.withConverter(transactionConverter).get();
-  return updatedSnap.data()! as Transaction;
+  return updatedSnap.data()!;
 }
 
 export async function bulkConfirm({
@@ -485,7 +669,7 @@ export async function getTransactionSummary({
       const itemSnaps = await Promise.all(
         chunks.map((chunk) => itemCol.where('transactionId', 'in', chunk).get()),
       );
-      items = itemSnaps.flatMap((s) => s.docs.map((d) => d.data() as Item));
+      items = itemSnaps.flatMap((s) => s.docs.map((d) => d.data()));
     }
 
     return [categories, items] as const;
