@@ -9,6 +9,8 @@ functions/lib/
 .env.local
 app/.env
 app/.env.local
+app/.env.development.local
+app/.env.production.local
 functions/.env
 functions/.env.local
 
@@ -25,6 +27,7 @@ app/dist/
 
 # Firebase
 .firebase/
+**/.firebase-data/
 firebase-debug.log
 firebase-debug.*.log
 ui-debug.log
