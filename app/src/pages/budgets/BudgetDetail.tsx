@@ -79,7 +79,7 @@ const periodLabels: Record<string, string> = {
 };
 
 export default function BudgetDetailPage() {
-  const { id } = useParams({ strict: false });
+  const { id } = useParams({ from: '/authenticated/budgets/$id' });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);

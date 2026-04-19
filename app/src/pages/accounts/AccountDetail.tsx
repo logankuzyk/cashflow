@@ -54,7 +54,7 @@ const typeOptions = [
 ];
 
 export default function AccountDetailPage() {
-  const { id } = useParams({ strict: false });
+  const { id } = useParams({ from: '/authenticated/accounts/$id' });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isEditOpen, setIsEditOpen] = useState(false);

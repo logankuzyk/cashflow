@@ -34,7 +34,7 @@ const STATUS_ICON: Record<string, typeof CheckCircle2> = {
 };
 
 export default function StatementDetailPage() {
-  const { id } = useParams({ strict: false });
+  const { id } = useParams({ from: '/authenticated/statements/$id' });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isReprocessing, setIsReprocessing] = useState(false);

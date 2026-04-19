@@ -85,8 +85,17 @@ export default function TransactionDetailPage() {
   const tx = detailQuery.data?.data;
   const categoryOptions = flattenCategories(categoriesQuery.data?.data ?? []);
 
+  type UpdateTransactionMutationContext = {
+    previous: { data: TransactionDetail } | undefined;
+  };
+
   // Optimistic update mutation
-  const updateMutation = useMutation({
+  const updateMutation = useMutation<
+    Awaited<ReturnType<typeof transactionsApi.update>>,
+    unknown,
+    Parameters<typeof transactionsApi.update>[1],
+    UpdateTransactionMutationContext
+  >({
     mutationFn: (data: Parameters<typeof transactionsApi.update>[1]) =>
       transactionsApi.update(id, data),
     onError: (_err, _vars, context) => {

@@ -40,7 +40,7 @@ const editSchema = z.object({
 type EditFormValues = z.infer<typeof editSchema>;
 
 export default function ReceiptDetailPage() {
-  const { id } = useParams({ strict: false });
+  const { id } = useParams({ from: '/authenticated/receipts/$id' });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 

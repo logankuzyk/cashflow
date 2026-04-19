@@ -33,7 +33,7 @@ const editSchema = z.object({
 type EditFormValues = z.infer<typeof editSchema>;
 
 export default function CategoryDetailPage() {
-  const { id } = useParams({ strict: false });
+  const { id } = useParams({ from: '/authenticated/categories/$id' });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
