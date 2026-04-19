@@ -18,7 +18,7 @@ export function buildCategorySuggestionsResponseJsonSchema(
       : {
           oneOf: [
             { type: 'null' },
-            { type: 'string', enum: uniqueIds },
+            { enum: uniqueIds, type: 'string' },
           ],
         };
 

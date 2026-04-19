@@ -2,13 +2,7 @@ import { type Query } from 'firebase-admin/firestore';
 
 import { db } from '@src/config/firebase.js';
 import { createConverter } from '@src/converters/index.js';
-import {
-  accountDoc,
-  statementDoc,
-  type Statement,
-  transactionDoc,
-  type Transaction,
-} from '@src/schemas/index.js';
+import { accountDoc, statementDoc, transactionDoc, type Transaction } from '@src/schemas/index.js';
 import { getItems } from '@src/services/item.service.js';
 import { getTransactionSummary, type SummaryRow } from '@src/services/transaction.service.js';
 
@@ -80,12 +74,14 @@ export async function getBaselineTotalBalanceBeforeDate({
   }
 
   const statements = statementSnap.docs
-    .map((d) => d.data() as Statement)
+    .map((d) => d.data())
     .filter(
       (s) =>
         s.status === 'processed' &&
-        s.closingBalance != null &&
-        s.periodEnd != null &&
+        s.closingBalance !== null &&
+        s.closingBalance !== undefined &&
+        s.periodEnd !== null &&
+        s.periodEnd !== undefined &&
         s.periodEnd < before,
     );
 
@@ -96,11 +92,12 @@ export async function getBaselineTotalBalanceBeforeDate({
       .filter((s) => s.accountId === accountId)
       .sort((a, b) => b.periodEnd!.getTime() - a.periodEnd!.getTime());
     const latest = candidates[0];
-    if (latest?.closingBalance == null) {
+    const closingBal = latest?.closingBalance;
+    if (closingBal === null || closingBal === undefined) {
       missing = true;
       break;
     }
-    total += latest.closingBalance;
+    total += closingBal;
   }
 
   if (missing) {
@@ -125,7 +122,7 @@ export async function enrichSpendingOverTimeWithBalances({
   userId: string;
 }): Promise<SpendingOverTimeRow[]> {
   const baseline = await getBaselineTotalBalanceBeforeDate({ before: dateFrom, userId });
-  if (baseline == null) {
+  if (baseline === null || baseline === undefined) {
     return summary.map((row) => ({ ...row, endPeriodBalance: null }));
   }
 
@@ -138,7 +135,7 @@ export async function enrichSpendingOverTimeWithBalances({
   }
   const txnSnap = await query.get();
   const txns = txnSnap.docs
-    .map((d) => d.data() as Transaction)
+    .map((d) => d.data())
     .filter((t) => !t.isTransfer);
 
   const sumsByKey = new Map<string, number>();
@@ -189,9 +186,14 @@ export async function getMonthEndBalanceSeries({
     .map((a) => a.id);
 
   const processedStatements = statementSnap.docs
-    .map((d) => d.data() as Statement)
+    .map((d) => d.data())
     .filter(
-      (s) => s.status === 'processed' && s.closingBalance != null && s.periodEnd != null,
+      (s) =>
+        s.status === 'processed' &&
+        s.closingBalance !== null &&
+        s.closingBalance !== undefined &&
+        s.periodEnd !== null &&
+        s.periodEnd !== undefined,
     );
 
   const rows: MonthEndBalanceRow[] = [];
@@ -203,8 +205,8 @@ export async function getMonthEndBalanceSeries({
   while (y < endY || (y === endY && mo <= endM)) {
     const monthStart = new Date(y, mo, 1);
     const monthEnd = new Date(y, mo + 1, 0, 23, 59, 59, 999);
-    const monthStartStr = monthStart.toISOString().split('T')[0]!;
-    const monthEndStr = monthEnd.toISOString().split('T')[0]!;
+    const monthStartStr = monthStart.toISOString().split('T')[0];
+    const monthEndStr = monthEnd.toISOString().split('T')[0];
     const monthLabel = monthStart.toLocaleDateString('en-CA', {
       month: 'long',
       year: 'numeric',
@@ -217,11 +219,12 @@ export async function getMonthEndBalanceSeries({
         .filter((s) => s.accountId === accId && s.periodEnd! <= monthEnd)
         .sort((a, b) => b.periodEnd!.getTime() - a.periodEnd!.getTime());
       const latest = candidates[0];
-      if (latest?.closingBalance == null) {
+      const closingBal = latest?.closingBalance;
+      if (closingBal === null || closingBal === undefined) {
         isPartial = true;
         continue;
       }
-      total += latest.closingBalance;
+      total += closingBal;
     }
 
     rows.push({
@@ -262,7 +265,7 @@ export async function getSpendingOverTimeForDashboard({
   groupBy: 'day' | 'month' | 'week';
   userId: string;
 }): Promise<SpendingOverTimeRow[]> {
-  let summary = await getTransactionSummary({
+  const summary = await getTransactionSummary({
     params: {
       accountId,
       dateFrom,

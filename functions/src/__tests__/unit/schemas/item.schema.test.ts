@@ -10,8 +10,8 @@ import {
 const ts = new Date('2025-03-01T00:00:00Z');
 
 const validItem = {
-  amount: 5.99,
   categoryId: null,
+  amount: 5.99,
   description: 'Milk 2L',
   quantity: null,
   unitPrice: null,
@@ -32,8 +32,8 @@ describe('itemBase', () => {
 
   it('accepts item with all optional fields provided', () => {
     const result = itemBase.safeParse({
-      amount: 11.98,
       categoryId: 'cat-1',
+      amount: 11.98,
       description: 'Eggs',
       quantity: 2,
       unitPrice: 5.99,
@@ -148,9 +148,9 @@ describe('itemDoc', () => {
   it('accepts Firestore-style timestamp objects', () => {
     const doc = {
       ...validDoc,
-      createdAt: { _seconds: 1704067200, _nanoseconds: 0 },
-      date: { _seconds: 1704067200, _nanoseconds: 0 },
-      updatedAt: { _seconds: 1704067200, _nanoseconds: 0 },
+      createdAt: { _nanoseconds: 0, _seconds: 1704067200 },
+      date: { _nanoseconds: 0, _seconds: 1704067200 },
+      updatedAt: { _nanoseconds: 0, _seconds: 1704067200 },
     };
     const result = itemDoc.parse(doc);
     expect(result.createdAt).toBeInstanceOf(Date);

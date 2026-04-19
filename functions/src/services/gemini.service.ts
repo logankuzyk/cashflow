@@ -227,7 +227,8 @@ Return one JSON object:
 Rules:
 - Extract one row per security position in the holdings table. Omit zero-balance positions.
 - Do NOT duplicate a stock purchase as both a holding line and a separate "transaction" row if the transaction section is trade confirmations; prefer **cash movements only** in transactions: dividends paid in cash, fees, cash deposits/withdrawals, transfers. If unsure, include obvious cash rows only.
-- Use the same debit/credit convention as bank statements for the cash legs.
+- **Contributions and transfers:** For FHSA, TFSA, RRSP, RESP, or other registered accounts, you must still emit a **transaction** row for every **cash contribution, deposit, or transfer in from an external bank** (type **credit**, amount = cash in). Do not skip these because the same cash was used to buy assets—both the cash deposit and trades matter for reconciliation; include the deposit row when the statement shows it.
+- Use the same debit/credit convention as bank statements for the cash legs (credit = money into this account, debit = money out).
 - If cost basis is not shown, set bookCostTotal to null for that holding.`;
 
 const PAY_STUB_EXTRACTION_PROMPT = `You are a payroll and pay stub document parser. Analyze the attached file (PDF or image, base64).

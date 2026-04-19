@@ -37,7 +37,7 @@ function categoriesCollection(userId: string) {
 
 async function fetchAllCategories(userId: string): Promise<Category[]> {
   const snap = await categoriesCollection(userId).withConverter(categoryConverter).get();
-  return snap.docs.map((d) => d.data() as Category);
+  return snap.docs.map((d) => d.data());
 }
 
 function buildCategoryNamePath(
@@ -75,7 +75,7 @@ async function recalculateTransactionItemTotals({
   });
 
   const updatedSnap = await txnRef.withConverter(transactionConverter).get();
-  return updatedSnap.data()! as Transaction;
+  return updatedSnap.data()!;
 }
 
 export async function getItemsByTransaction({
@@ -91,7 +91,7 @@ export async function getItemsByTransaction({
     .orderBy('createdAt', 'asc')
     .get();
 
-  return snap.docs.map((d) => d.data() as Item);
+  return snap.docs.map((d) => d.data());
 }
 
 export async function getItems({
@@ -216,7 +216,7 @@ export async function createItems({
   const createdItems = await Promise.all(
     createdIds.map(async (id) => {
       const snap = await col.doc(id).withConverter(itemConverter).get();
-      return snap.data()! as Item;
+      return snap.data()!;
     }),
   );
 
@@ -278,7 +278,7 @@ export async function updateItem({
   }
 
   const updatedSnap = await ref.withConverter(itemConverter).get();
-  return updatedSnap.data()! as Item;
+  return updatedSnap.data()!;
 }
 
 export async function deleteItem({

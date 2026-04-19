@@ -16,13 +16,13 @@ vi.mock('firebase-functions/logger', () => ({
   warn: vi.fn(),
 }));
 
+import { AppError } from '../../../api/errors.js';
 import {
   parseInvestmentStatement,
   parseReceipt,
   parseStatement,
   suggestCategories,
 } from '../../../services/gemini.service.js';
-import { AppError } from '../../../api/errors.js';
 
 function geminiResponse(json: unknown): { text: string } {
   return { text: JSON.stringify(json) };
@@ -192,18 +192,20 @@ describe('gemini.service', () => {
 
       expect(result.suggestions).toHaveLength(1);
       expect(result.suggestions[0].categoryId).toBe('cat-1');
+      /* eslint-disable @typescript-eslint/no-unsafe-assignment -- nested asymmetric matchers */
       expect(mockGenerateContent).toHaveBeenCalledWith(
         expect.objectContaining({
           config: expect.objectContaining({
             responseJsonSchema: expect.objectContaining({
               properties: expect.objectContaining({
-                suggestions: expect.anything(),
+                suggestions: expect.any(Object),
               }),
             }),
             responseMimeType: 'application/json',
           }),
         }),
       );
+      /* eslint-enable @typescript-eslint/no-unsafe-assignment */
     });
 
     it('handles empty categories list gracefully', async () => {

@@ -18,16 +18,16 @@ describe('statementHoldingRow', () => {
 describe('statementDoc', () => {
   it('defaults holdings to empty when omitted', () => {
     const result = statementDoc.safeParse({
+      id: 's1',
       accountId: 'a1',
+      driveFileId: 'd1',
+      userId: 'u1',
       balanceCheck: 'unknown',
       createdAt: ts,
-      driveFileId: 'd1',
       fileName: 'stmt.pdf',
-      id: 's1',
       status: 'processed',
       transactionCount: 0,
       updatedAt: ts,
-      userId: 'u1',
     });
     expect(result.success).toBe(true);
     if (result.success) {
@@ -37,12 +37,14 @@ describe('statementDoc', () => {
 
   it('accepts holdings and cashBalance', () => {
     const result = statementDoc.safeParse({
+      id: 's1',
       accountId: 'a1',
+      driveFileId: 'd1',
+      userId: 'u1',
       balanceCheck: 'ok',
       cashBalance: 100,
       closingBalance: 10000,
       createdAt: ts,
-      driveFileId: 'd1',
       fileName: 'stmt.pdf',
       holdings: [
         {
@@ -52,11 +54,9 @@ describe('statementDoc', () => {
           symbol: 'VTI',
         },
       ],
-      id: 's1',
       status: 'processed',
       transactionCount: 1,
       updatedAt: ts,
-      userId: 'u1',
     });
     expect(result.success).toBe(true);
   });

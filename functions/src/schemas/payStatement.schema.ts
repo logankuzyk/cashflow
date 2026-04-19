@@ -16,6 +16,7 @@ export type PayStubLineItem = z.infer<typeof payStubLineItem>;
 
 export const payStatementDoc = z.object({
   id: z.string(),
+  userId: z.string(),
   createdAt: firestoreTimestamp,
   employer: z.string().default(''),
   errorMessage: z.string().nullable().default(null),
@@ -26,7 +27,6 @@ export const payStatementDoc = z.object({
   processingCancelRequested: z.boolean().default(false).optional(),
   status: payStatementStatus.default('pending'),
   storageUrl: z.string(),
-  userId: z.string(),
   updatedAt: firestoreTimestamp,
   webViewLink: z.string().optional(),
 });

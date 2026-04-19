@@ -14,7 +14,7 @@ const storeTokenBody = z.object({
 router.post('/store-token', validate(storeTokenBody), async (req, res, next) => {
   try {
     const { userId } = req as AuthenticatedRequest;
-    const { authorizationCode } = req.body;
+    const { authorizationCode } = req.body as z.infer<typeof storeTokenBody>;
     const result = await storeRefreshToken({ authorizationCode, userId });
     res.json({ data: result });
   } catch (error) {

@@ -150,8 +150,8 @@ describe('firestoreTimestamp', () => {
 
   it('transforms Firestore object format to Date', () => {
     const result = firestoreTimestamp.parse({
-      _seconds: 1704067200,
       _nanoseconds: 0,
+      _seconds: 1704067200,
     });
     expect(result).toBeInstanceOf(Date);
     expect(result.getTime()).toBe(1704067200 * 1000);
@@ -159,8 +159,8 @@ describe('firestoreTimestamp', () => {
 
   it('handles nanoseconds in Firestore object', () => {
     const result = firestoreTimestamp.parse({
-      _seconds: 1704067200,
       _nanoseconds: 500000000,
+      _seconds: 1704067200,
     });
     expect(result).toBeInstanceOf(Date);
     expect(result.getTime()).toBe(1704067200 * 1000 + 500);

@@ -2,7 +2,7 @@
 
 Node.js **22** + TypeScript. The HTTP API is an **Express** app mounted on a Firebase **HTTPS** function (`api`). Additional entrypoints: **Drive webhook** and a **scheduled** job for renewing Drive watches.
 
-Secrets (Gemini, Google OAuth, token encryption) use **Firebase `defineSecret`** in production; local development uses **`functions/.env`**.
+Secrets (Gemini, Google OAuth, token encryption) use **Firebase `defineSecret`** in production. Locally, put them in **`functions/.env.local`** (not in `functions/.env`). If the same names exist in `.env`, **`firebase deploy` fails** with *Secret environment variable overlaps non secret environment variable* because the CLI pushes `.env` to Cloud Run as plain env vars.
 
 ---
 
@@ -28,22 +28,31 @@ Compiled output is written to `lib/`. The emulator and production both run `lib/
 
 ## Local development
 
-### 1. Environment file
+### 1. Environment files
 
 ```bash
 cp .env.example .env
+cp .env.local.example .env.local
 ```
+
+**`functions/.env`** (deployed as non-secret env vars when you run `firebase deploy`):
 
 | Variable | Purpose |
 |----------|---------|
-| `CORS_ORIGIN` | Allowed browser **origin** (one URL). For the local Vite app use `http://localhost:5173`. Must be a valid URL string. |
-| `GEMINI_API_KEY` | Google AI (Gemini) API key. |
-| `TOKEN_ENCRYPTION_KEY` | Long random string (32+ characters) to encrypt OAuth refresh tokens at rest. |
-| `GOOGLE_CLIENT_ID` | OAuth 2.0 Web client ID from Google Cloud Console. |
-| `GOOGLE_CLIENT_SECRET` | Matching client secret. |
-| `GOOGLE_OAUTH_REDIRECT_URI` | Exact origin of the page that completes OAuth (no path), e.g. `http://localhost:5173` or your production URL. Must match an authorized redirect URI on the OAuth client. |
+| `CORS_ORIGIN` | Allowed browser **origin** (one URL). For the local Vite app use `http://localhost:5173`. |
+| `GOOGLE_OAUTH_REDIRECT_URI` | Exact origin of the page that completes OAuth (no path). Must match an authorized redirect URI on the OAuth client. |
 
-Never commit `.env`. It is listed in `.gitignore`.
+**`functions/.env.local`** (local / emulator only — **not** sent on deploy):
+
+| Variable | Purpose |
+|----------|---------|
+| `CORS_ORIGIN` | Override to `http://localhost:5173` while `.env` keeps your production `https://…web.app` for deploy. |
+| `GEMINI_API_KEY` | Google AI (Gemini) API key. |
+| `TOKEN_ENCRYPTION_KEY` | Long random string (32+ characters) for OAuth refresh token encryption at rest. |
+| `GOOGLE_CLIENT_ID` | OAuth 2.0 Web client ID. |
+| `GOOGLE_CLIENT_SECRET` | Matching client secret. |
+
+Never commit `.env` or `.env.local`. Both are gitignored.
 
 ### 2. Optional: `service-account-key.json`
 
@@ -73,7 +82,7 @@ Or with credentials:
 GOOGLE_APPLICATION_CREDENTIALS=./service-account-key.json firebase emulators:start --only functions,firestore,auth
 ```
 
-The Functions emulator listens on port **5001** by default (`firebase.json`). Loaded env vars come from `functions/.env` when present.
+The Functions emulator listens on port **5001** by default (`firebase.json`). Env vars are merged from `functions/.env` and `functions/.env.local` (local overrides; see [Firebase env docs](https://firebase.google.com/docs/functions/config-env)).
 
 ### 5. API base URL
 
@@ -118,12 +127,9 @@ Follow prompts to paste values. Ensure the Cloud Functions service account can a
 
 ### 2. Non-secret environment variables
 
-**`CORS_ORIGIN`** is not a Secret; it must be available at runtime (e.g. `https://<project>.web.app`). Use one of:
+**`CORS_ORIGIN`** (and other non-secrets) must be set for production, e.g. `https://<project>.web.app`. Put them in **`functions/.env`** or **`functions/.env.<projectId>`** only — never duplicate **`defineSecret`** names there.
 
-- A **`functions/.env.production`** file (loaded on deploy when present — see [Firebase environment files](https://firebase.google.com/docs/functions/config-env)), or  
-- The Google Cloud Console → Cloud Functions → your function → **Runtime environment variables**.
-
-`GEMINI_API_KEY` and OAuth values are provided via **Secret Manager** (`defineSecret`), not from `.env` in production.
+**Do not** put `GEMINI_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, or `TOKEN_ENCRYPTION_KEY` in `.env` or project-specific `.env.*` deploy files; they come only from **Secret Manager** in production. Duplicates cause deploy error *Secret environment variable overlaps non secret environment variable*.
 
 ### 3. Deploy
 
@@ -165,7 +171,8 @@ Confirm the exact URL in the Firebase console under Functions after deploy.
 ## Troubleshooting
 
 - **Emulator loads old code** — Run `npm run build` after TypeScript changes.
-- **`GEMINI_API_KEY is not set`** — Set it in `functions/.env` for emulators or in Secret Manager for production.
+- **`GEMINI_API_KEY is not set`** — For emulators, set secrets in `functions/.env.local`. For production, use Secret Manager (`firebase functions:secrets:set`).
+- **Secret overlaps non-secret on deploy** — Remove `GEMINI_API_KEY`, `GOOGLE_CLIENT_*`, and `TOKEN_ENCRYPTION_KEY` from `functions/.env` (and from `functions/.env.<projectId>` if you use one). Keep those keys only in `functions/.env.local` locally and in Secret Manager in production.
 - **OAuth / redirect errors** — `GOOGLE_OAUTH_REDIRECT_URI` must exactly match an authorized redirect URI and the web app origin used during token exchange.
 - **CORS** — `CORS_ORIGIN` must match the web app origin exactly (scheme + host + port).
 

@@ -10,8 +10,8 @@ import {
 const ts = new Date('2025-02-01T00:00:00Z');
 
 const validBudget = {
-  amount: 500,
   categoryId: 'cat-1',
+  amount: 500,
   period: 'monthly' as const,
   startDate: new Date('2025-01-01'),
 };
@@ -112,8 +112,8 @@ describe('budgetDoc', () => {
   it('accepts Firestore-style timestamp objects', () => {
     const doc = {
       ...validDoc,
-      createdAt: { _seconds: 1738368000, _nanoseconds: 0 },
-      updatedAt: { _seconds: 1738368000, _nanoseconds: 0 },
+      createdAt: { _nanoseconds: 0, _seconds: 1738368000 },
+      updatedAt: { _nanoseconds: 0, _seconds: 1738368000 },
     };
     const result = budgetDoc.parse(doc);
     expect(result.createdAt).toBeInstanceOf(Date);

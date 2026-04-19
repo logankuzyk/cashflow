@@ -50,13 +50,13 @@ export type UpdateBudgetPlannedItemRequest = z.infer<typeof updateBudgetPlannedI
 
 export const budgetPlannedItemDoc = z.object({
   id: z.string(),
-  amount: z.number().positive(),
   budgetId: z.string(),
+  userId: z.string(),
+  amount: z.number().positive(),
   createdAt: firestoreTimestamp,
   dueDay: z.number().int().min(1).max(31).nullable().optional(),
   label: z.string().min(1).max(200),
   updatedAt: firestoreTimestamp,
-  userId: z.string(),
 });
 
 export type BudgetPlannedItem = z.infer<typeof budgetPlannedItemDoc>;

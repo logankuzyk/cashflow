@@ -1,4 +1,5 @@
 import { FieldValue, type Query } from 'firebase-admin/firestore';
+import * as logger from 'firebase-functions/logger';
 import { v4 } from 'uuid';
 
 import { AppError } from '@src/api/errors.js';
@@ -52,11 +53,12 @@ function computeMatchScore(receipt: Receipt, transaction: Transaction): number {
     score += 0.35 * Math.max(0, 1 - daysDiff / (DATE_WINDOW_DAYS + 1));
   }
 
-  if (receipt.total != null) {
+  const receiptTotalForScore = receipt.total;
+  if (receiptTotalForScore !== null && receiptTotalForScore !== undefined) {
     const diff = Math.abs(
-      Math.abs(receipt.total) - Math.abs(transaction.amount),
+      Math.abs(receiptTotalForScore) - Math.abs(transaction.amount),
     );
-    const base = Math.abs(receipt.total) || 1;
+    const base = Math.abs(receiptTotalForScore) || 1;
     score += 0.45 * Math.max(0, 1 - diff / base);
   }
 
@@ -104,7 +106,7 @@ export async function processReceipt({
 
   const cancelIfRequested = async () => {
     const r = await receiptReadRef.get();
-    if ((r.data() as Receipt | undefined)?.processingCancelRequested === true) {
+    if ((r.data())?.processingCancelRequested === true) {
       throw AppError.conflict('Receipt processing was cancelled');
     }
   };
@@ -118,7 +120,7 @@ export async function processReceipt({
 
   await cancelIfRequested();
 
-  let rawLineItems: RawLineItem[] = extraction.lineItems.map((li) => ({
+  const rawLineItems: RawLineItem[] = extraction.lineItems.map((li) => ({
     amount: li.totalPrice,
     description: li.description,
     quantity: li.quantity,
@@ -172,16 +174,16 @@ export async function processReceipt({
   });
 
   const updatedSnap = await receiptReadRef.get();
-  const updatedReceipt = updatedSnap.data()! as Receipt;
+  const updatedReceipt = updatedSnap.data()!;
 
   await matchReceipt({ receipt: updatedReceipt, userId });
 
   const finalSnap = await receiptReadRef.get();
-  const finalReceipt = finalSnap.data()! as Receipt;
+  const finalReceipt = finalSnap.data()!;
 
   if (finalReceipt.status === 'draft') {
     await receiptRef.update({ status: 'unmatched', updatedAt: FieldValue.serverTimestamp() });
-    return (await receiptReadRef.get()).data()! as Receipt;
+    return (await receiptReadRef.get()).data()!;
   }
 
   return finalReceipt;
@@ -217,8 +219,12 @@ export async function matchReceipt({
 
   const suggestions: { confidence: number; transactionId: string }[] = [];
 
-  if (!receiptDate || receiptTotal == null) {
-    console.log(`[DEBUG matchReceipt] Missing date or total, skipping match and setting to unmatched. Date: ${receiptDate}, Total: ${receiptTotal}`);
+  if (!receiptDate || receiptTotal === null || receiptTotal === undefined) {
+    logger.warn('matchReceipt: missing date or total; marking unmatched', {
+      hasDate: Boolean(receiptDate),
+      receiptId: receipt.id,
+      receiptTotal,
+    });
     await db
       .collection(`users/${userId}/receipts`)
       .doc(receipt.id)
@@ -248,7 +254,7 @@ export async function matchReceipt({
   const tolerance = Math.abs(receiptTotal) * 0.01;
 
   for (const doc of candidates.docs) {
-    const txn = doc.data() as Transaction;
+    const txn = doc.data();
     const amountDiff = Math.abs(Math.abs(receiptTotal) - Math.abs(txn.amount));
 
     if (amountDiff > tolerance) {
@@ -311,7 +317,7 @@ export async function acceptMatch({
     .withConverter(categoryConverter)
     .get();
   const categoryById = new Map(
-    categoriesSnap.docs.map((d) => [d.id, d.data() as Category]),
+    categoriesSnap.docs.map((d) => [d.id, d.data()]),
   );
 
   const batch = db.batch();
@@ -377,14 +383,14 @@ export async function acceptMatch({
         .doc(id)
         .withConverter(itemConverter)
         .get();
-      return itemSnap.data()! as Item;
+      return itemSnap.data()!;
     }),
   );
 
   return {
     items,
-    receipt: updatedReceiptSnap.data()! as Receipt,
-    transaction: updatedTxnSnap.data()! as Transaction,
+    receipt: updatedReceiptSnap.data()!,
+    transaction: updatedTxnSnap.data()!,
   };
 }
 
@@ -415,7 +421,7 @@ export async function rejectMatch({
   const updatedSnap = await receiptRef
     .withConverter(receiptConverter)
     .get();
-  return updatedSnap.data()! as Receipt;
+  return updatedSnap.data()!;
 }
 
 export async function rematch({
@@ -435,7 +441,7 @@ export async function rematch({
     throw AppError.notFound(`Receipt ${receiptId} not found`);
   }
 
-  return matchReceipt({ receipt: snap.data()! as Receipt, userId });
+  return matchReceipt({ receipt: snap.data()!, userId });
 }
 
 export async function getReceipts({
@@ -516,7 +522,7 @@ export async function getReceiptById({
   if (!snap.exists) {
     throw AppError.notFound(`Receipt ${receiptId} not found`);
   }
-  const receipt = snap.data()! as Receipt;
+  const receipt = snap.data()!;
 
   let matchedTransaction: Transaction | undefined;
   if (receipt.matchedTransactionId) {
@@ -526,7 +532,7 @@ export async function getReceiptById({
       .withConverter(transactionConverter)
       .get();
     if (txnSnap.exists) {
-      matchedTransaction = txnSnap.data()! as Transaction;
+      matchedTransaction = txnSnap.data()!;
     }
   }
 
@@ -544,7 +550,7 @@ export async function getReceiptById({
     );
     suggestedTransactions = snaps
       .filter((s) => s.exists)
-      .map((s) => s.data()! as Transaction);
+      .map((s) => s.data()!);
   }
 
   return {

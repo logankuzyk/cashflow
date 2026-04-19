@@ -24,6 +24,7 @@ import { uploadFile } from '@src/services/drive.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
 import {
   createStatementFromUpload,
+  deleteStatement,
   getStatementById,
   getStatements,
   processStatement,
@@ -40,6 +41,14 @@ const listStatementsQuerySchema = paginationParams.merge(dateRangeParams).extend
 
 const statementIdParamsSchema = z.object({
   id: z.string(),
+});
+
+const deleteStatementQuerySchema = z.object({
+  deleteTransactions: z
+    .enum(['false', 'true'])
+    .optional()
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 const statementUploadBodySchema = z.object({
@@ -150,6 +159,25 @@ statementsRouter.post(
       const { id } = req.params as unknown as z.infer<typeof statementIdParamsSchema>;
       await requestCancelStatementProcessing({ statementId: id, userId });
       res.json({ data: { cancelled: true } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+statementsRouter.delete(
+  '/:id',
+  validate(statementIdParamsSchema, 'params'),
+  validate(deleteStatementQuerySchema, 'query'),
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { userId } = req as unknown as AuthenticatedRequest;
+      const { id } = req.params as unknown as z.infer<typeof statementIdParamsSchema>;
+      const { deleteTransactions } = req.query as unknown as z.infer<
+        typeof deleteStatementQuerySchema
+      >;
+      await deleteStatement({ deleteTransactions, statementId: id, userId });
+      res.status(204).send();
     } catch (error) {
       next(error);
     }

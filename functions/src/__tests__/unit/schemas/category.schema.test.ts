@@ -21,12 +21,12 @@ describe('categoryBase', () => {
   });
 
   it('accepts a child category with parentId', () => {
-    const result = categoryBase.safeParse({ name: 'Produce', parentId: 'cat-1' });
+    const result = categoryBase.safeParse({ parentId: 'cat-1', name: 'Produce' });
     expect(result.success).toBe(true);
   });
 
   it('accepts explicit null parentId', () => {
-    const result = categoryBase.parse({ name: 'Root', parentId: null });
+    const result = categoryBase.parse({ parentId: null, name: 'Root' });
     expect(result.parentId).toBeNull();
   });
 
@@ -80,11 +80,11 @@ describe('updateCategoryRequest', () => {
 describe('categoryDoc', () => {
   const validDoc = {
     id: 'cat-1',
-    userId: 'user-1',
-    name: 'Groceries',
     parentId: null,
+    userId: 'user-1',
     createdAt: ts,
     depth: 0,
+    name: 'Groceries',
     path: [],
     updatedAt: ts,
   };
@@ -122,8 +122,8 @@ describe('categoryDoc', () => {
   it('accepts Firestore-style timestamp objects', () => {
     const doc = {
       ...validDoc,
-      createdAt: { _seconds: 1704067200, _nanoseconds: 0 },
-      updatedAt: { _seconds: 1704067200, _nanoseconds: 0 },
+      createdAt: { _nanoseconds: 0, _seconds: 1704067200 },
+      updatedAt: { _nanoseconds: 0, _seconds: 1704067200 },
     };
     const result = categoryDoc.parse(doc);
     expect(result.createdAt).toBeInstanceOf(Date);

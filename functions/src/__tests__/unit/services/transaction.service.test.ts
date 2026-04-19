@@ -4,7 +4,7 @@ const mockCollection = vi.fn();
 
 vi.mock('../../../config/firebase.js', () => ({
   db: {
-    collection: (...args: unknown[]) => mockCollection(...args),
+    collection: (...args: unknown[]): unknown => mockCollection(...args),
   },
 }));
 

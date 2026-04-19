@@ -1,6 +1,13 @@
+import { type Timestamp } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
 
 import { db } from '@src/config/firebase.js';
+
+type WatchDocData = {
+  expiration?: Timestamp;
+  resourceId?: string;
+  userId: string;
+};
 import { renewWatch, stopWatch } from '@src/services/drive.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
 
@@ -18,7 +25,7 @@ export async function renewExpiringWatches(): Promise<void> {
   const results = { failed: 0, renewed: 0, skipped: 0 };
 
   for (const doc of expiringWatches.docs) {
-    const watchData = doc.data();
+    const watchData = doc.data() as WatchDocData;
     const { userId } = watchData;
 
     try {
@@ -46,7 +53,11 @@ export async function renewExpiringWatches(): Promise<void> {
 
   for (const doc of expiredWatches.docs) {
     try {
-      const watchData = doc.data();
+      const watchData = doc.data() as WatchDocData;
+      if (typeof watchData.resourceId !== 'string') {
+        logger.warn('Expired watch missing resourceId', { watchId: doc.id });
+        continue;
+      }
       const oauth2Client = await getOAuth2Client({ userId: watchData.userId });
       await stopWatch({
         channelId: doc.id,

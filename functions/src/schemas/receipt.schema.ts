@@ -6,8 +6,8 @@ export const receiptStatus = z.enum(['draft', 'matched', 'unmatched']);
 export type ReceiptStatus = z.infer<typeof receiptStatus>;
 
 export const rawLineItem = z.object({
-  amount: z.number(),
   categoryId: z.string().nullable().optional(),
+  amount: z.number(),
   description: z.string(),
   quantity: z.number().int().positive().nullable().default(null),
   unitPrice: z.number().nullable().default(null),

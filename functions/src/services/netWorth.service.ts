@@ -1,6 +1,6 @@
 import { db } from '@src/config/firebase.js';
 import { createConverter } from '@src/converters/index.js';
-import { accountDoc, statementDoc, type Account, type Statement } from '@src/schemas/index.js';
+import { accountDoc, statementDoc, type Statement } from '@src/schemas/index.js';
 
 const accountConverter = createConverter(accountDoc);
 const statementConverter = createConverter(statementDoc);
@@ -23,13 +23,14 @@ function latestStatementForAccountBeforeOrOn({
     (s) =>
       s.accountId === accountId &&
       s.status === 'processed' &&
-      s.periodEnd != null &&
+      s.periodEnd !== null &&
+      s.periodEnd !== undefined &&
       s.periodEnd.getTime() <= cutoff.getTime(),
   );
   if (candidates.length === 0) {
     return null;
   }
-  return candidates.sort((a, b) => b.periodEnd!.getTime() - a.periodEnd!.getTime())[0]!;
+  return candidates.sort((a, b) => b.periodEnd!.getTime() - a.periodEnd!.getTime())[0];
 }
 
 export type NetWorthSymbolBreakdown = {
@@ -64,10 +65,10 @@ export async function getNetWorthSnapshot({
   ]);
 
   const accounts = accountSnap.docs
-    .map((d) => d.data() as Account)
+    .map((d) => d.data())
     .filter((a) => a.isDeleted !== true);
 
-  const statements = statementSnap.docs.map((d) => d.data() as Statement);
+  const statements = statementSnap.docs.map((d) => d.data());
 
   let bankAndSavingsTotal = 0;
   let creditCardDebt = 0;
@@ -86,14 +87,15 @@ export async function getNetWorthSnapshot({
       asOfDate,
       statements,
     });
-    if (latest == null) {
+    if (latest === null) {
       isPartial = true;
       continue;
     }
 
     if (account.type === 'investment') {
       const hasHoldingsDetail =
-        latest.holdings.length > 0 || latest.cashBalance != null;
+        latest.holdings.length > 0 ||
+        (latest.cashBalance !== null && latest.cashBalance !== undefined);
       if (hasHoldingsDetail) {
         const cash = latest.cashBalance ?? 0;
         const pos = latest.holdings.reduce((sum, h) => sum + h.marketValue, 0);
@@ -103,23 +105,23 @@ export async function getNetWorthSnapshot({
           const cur = symbolTotals.get(h.symbol) ?? { bookCost: 0, marketValue: 0, quantity: 0 };
           cur.marketValue += h.marketValue;
           cur.quantity += h.quantity;
-          if (h.bookCostTotal != null) {
+          if (h.bookCostTotal !== null && h.bookCostTotal !== undefined) {
             cur.bookCost += h.bookCostTotal;
           }
           symbolTotals.set(h.symbol, cur);
         }
-      } else if (latest.closingBalance != null) {
+      } else if (latest.closingBalance !== null && latest.closingBalance !== undefined) {
         investmentsPositionsTotal += latest.closingBalance;
       } else {
         isPartial = true;
       }
     } else if (account.type === 'credit_card') {
-      if (latest.closingBalance == null) {
+      if (latest.closingBalance === null || latest.closingBalance === undefined) {
         isPartial = true;
       } else {
         creditCardDebt += Math.abs(latest.closingBalance);
       }
-    } else if (latest.closingBalance == null) {
+    } else if (latest.closingBalance === null || latest.closingBalance === undefined) {
       isPartial = true;
     } else {
       bankAndSavingsTotal += latest.closingBalance;

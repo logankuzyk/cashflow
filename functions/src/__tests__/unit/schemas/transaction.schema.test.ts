@@ -15,7 +15,6 @@ const validTransaction = {
   accountId: 'acc-1',
   categoryId: null,
   counterpartTransactionId: null,
-  isTransfer: false,
   receiptId: null,
   statementId: 'stmt-1',
   transferGroupId: null,
@@ -26,6 +25,7 @@ const validTransaction = {
   date: ts,
   dedupeHash: 'abc123',
   description: 'Coffee shop',
+  isTransfer: false,
   itemCount: 0,
   itemsTotal: null,
   merchant: 'Starbucks',
@@ -81,6 +81,11 @@ describe('transactionDoc', () => {
     ).toBe(false);
   });
 
+  it('accepts null statementId', () => {
+    const result = transactionDoc.parse({ ...validTransaction, statementId: null });
+    expect(result.statementId).toBeNull();
+  });
+
   it('accepts zero amount', () => {
     expect(
       transactionDoc.safeParse({ ...validTransaction, amount: 0 }).success,
@@ -106,9 +111,9 @@ describe('transactionDoc', () => {
   it('coerces Firestore timestamp objects', () => {
     const result = transactionDoc.parse({
       ...validTransaction,
-      createdAt: { _seconds: 1704067200, _nanoseconds: 500000 },
-      date: { _seconds: 1704067200, _nanoseconds: 0 },
-      updatedAt: { _seconds: 1704067200, _nanoseconds: 0 },
+      createdAt: { _nanoseconds: 500000, _seconds: 1704067200 },
+      date: { _nanoseconds: 0, _seconds: 1704067200 },
+      updatedAt: { _nanoseconds: 0, _seconds: 1704067200 },
     });
     expect(result.createdAt).toBeInstanceOf(Date);
   });

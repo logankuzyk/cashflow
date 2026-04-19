@@ -10,6 +10,7 @@ import {
   type GeminiInvestmentStatementExtraction,
   type Statement,
   type StatementStatus,
+  type Transaction,
   accountDoc,
   statementDoc,
 } from '@src/schemas/index.js';
@@ -21,11 +22,11 @@ import {
   suggestCategories,
 } from '@src/services/gemini.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
-import { detectAndLinkTransfers } from '@src/services/transfer.service.js';
 import {
   amountFromGeminiStatementLine,
   generateDedupeHash,
 } from '@src/services/transaction.service.js';
+import { detectAndLinkTransfers } from '@src/services/transfer.service.js';
 
 const accountConverter = createConverter(accountDoc);
 const statementConverter = createConverter(statementDoc);
@@ -317,12 +318,7 @@ export async function processStatement({
         .map((h) => {
           const fromMarket = h.marketValue;
           const fromBook = h.bookCostTotal;
-          const marketValue =
-            fromMarket != null
-              ? fromMarket
-              : fromBook != null
-                ? fromBook
-                : 0;
+          const marketValue = (fromMarket ?? fromBook) ?? 0;
           return {
             bookCostTotal: fromBook ?? undefined,
             currency: h.currency,
@@ -334,18 +330,34 @@ export async function processStatement({
       cashBalancePayload = inv.cashBalance ?? null;
 
       const sumHoldings = holdingsPayload.reduce((s, h) => s + h.marketValue, 0);
-      const hasComponents = holdingsPayload.length > 0 || cashBalancePayload != null;
-      if (closingBalance != null && hasComponents) {
+      const hasComponents =
+        holdingsPayload.length > 0 ||
+        (cashBalancePayload !== null && cashBalancePayload !== undefined);
+      if (
+        closingBalance !== null &&
+        closingBalance !== undefined &&
+        hasComponents
+      ) {
         const implied = sumHoldings + (cashBalancePayload ?? 0);
         balanceDelta = Math.round((implied - closingBalance) * 100) / 100;
         const tolerance = Math.max(5, Math.abs(closingBalance) * 0.01);
         balanceCheck = Math.abs(balanceDelta) <= tolerance ? 'ok' : 'mismatch';
-      } else if (openingBalance != null && closingBalance != null) {
+      } else if (
+        openingBalance !== null &&
+        openingBalance !== undefined &&
+        closingBalance !== null &&
+        closingBalance !== undefined
+      ) {
         const expectedClosing = openingBalance + sumNewAmounts;
         balanceDelta = Math.round((expectedClosing - closingBalance) * 100) / 100;
         balanceCheck = Math.abs(balanceDelta) <= 0.05 ? 'ok' : 'mismatch';
       }
-    } else if (openingBalance != null && closingBalance != null) {
+    } else if (
+      openingBalance !== null &&
+      openingBalance !== undefined &&
+      closingBalance !== null &&
+      closingBalance !== undefined
+    ) {
       const expectedClosing = openingBalance + sumNewAmounts;
       balanceDelta = Math.round((expectedClosing - closingBalance) * 100) / 100;
       balanceCheck = Math.abs(balanceDelta) <= 0.05 ? 'ok' : 'mismatch';
@@ -367,7 +379,7 @@ export async function processStatement({
     });
 
     const updatedSnap = await stmtReadRef.get();
-    return updatedSnap.data()! as Statement;
+    return updatedSnap.data()!;
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : 'Unknown processing error';
@@ -378,7 +390,7 @@ export async function processStatement({
         status: 'error',
         updatedAt: FieldValue.serverTimestamp(),
       })
-      .catch((updateErr) => {
+      .catch((updateErr: unknown) => {
         logger.error('Failed to set statement error status', {
           statementId,
           updateErr,
@@ -465,7 +477,7 @@ export async function getStatementById({
   if (!snap.exists) {
     throw AppError.notFound(`Statement ${statementId} not found`);
   }
-  const statement = snap.data()! as Statement;
+  const statement = snap.data()!;
 
   const accountSnap = await db
     .collection(`users/${userId}/accounts`)
@@ -495,6 +507,115 @@ export async function requestCancelStatementProcessing({
     processingCancelRequested: true,
     updatedAt: FieldValue.serverTimestamp(),
   });
+}
+
+export async function deleteStatement({
+  deleteTransactions,
+  statementId,
+  userId,
+}: {
+  deleteTransactions: boolean;
+  statementId: string;
+  userId: string;
+}): Promise<void> {
+  const stmtRef = db.collection(`users/${userId}/statements`).doc(statementId);
+  const stmtSnap = await stmtRef.withConverter(statementConverter).get();
+  if (!stmtSnap.exists) {
+    throw AppError.notFound(`Statement ${statementId} not found`);
+  }
+  const stmt = stmtSnap.data()!;
+  if (stmt.status === 'processing') {
+    throw AppError.conflict(
+      'Statement is still processing. Cancel processing, then try deleting again.',
+    );
+  }
+
+  const txnsCol = db.collection(`users/${userId}/transactions`);
+  const itemsCol = db.collection(`users/${userId}/items`);
+  const receiptsCol = db.collection(`users/${userId}/receipts`);
+
+  const relatedSnap = await txnsCol.where('statementId', '==', statementId).get();
+  const relatedDocs = relatedSnap.docs;
+  const relatedData = relatedDocs.map((d) => d.data() as Transaction);
+  const relatedIds = new Set(relatedDocs.map((d) => d.id));
+
+  if (deleteTransactions) {
+    for (const txn of relatedData) {
+      const counterpartId = txn.counterpartTransactionId;
+      if (
+        counterpartId !== null &&
+        counterpartId !== undefined &&
+        !relatedIds.has(counterpartId)
+      ) {
+        const cref = txnsCol.doc(counterpartId);
+        const csnap = await cref.get();
+        if (csnap.exists) {
+          await cref.update({
+            counterpartTransactionId: null,
+            isTransfer: false,
+            transferGroupId: null,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      }
+    }
+
+    const receiptIdsToUnmatch = new Set<string>();
+    for (const txnId of relatedIds) {
+      const matchedSnap = await receiptsCol.where('matchedTransactionId', '==', txnId).get();
+      for (const doc of matchedSnap.docs) {
+        receiptIdsToUnmatch.add(doc.id);
+      }
+    }
+    for (const receiptId of receiptIdsToUnmatch) {
+      await receiptsCol.doc(receiptId).update({
+        matchedTransactionId: null,
+        status: 'unmatched',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    /* eslint-disable no-await-in-loop -- batch commits must be sequential */
+    for (const txnId of relatedIds) {
+      const itemsSnap = await itemsCol.where('transactionId', '==', txnId).get();
+      if (!itemsSnap.empty) {
+        for (let i = 0; i < itemsSnap.docs.length; i += BATCH_LIMIT) {
+          const batch = db.batch();
+          const chunk = itemsSnap.docs.slice(i, i + BATCH_LIMIT);
+          for (const doc of chunk) {
+            batch.delete(doc.ref);
+          }
+          await batch.commit();
+        }
+      }
+    }
+
+    for (let i = 0; i < relatedDocs.length; i += BATCH_LIMIT) {
+      const batch = db.batch();
+      const chunk = relatedDocs.slice(i, i + BATCH_LIMIT);
+      for (const doc of chunk) {
+        batch.delete(doc.ref);
+      }
+      await batch.commit();
+    }
+    /* eslint-enable no-await-in-loop */
+  } else {
+    /* eslint-disable no-await-in-loop */
+    for (let i = 0; i < relatedDocs.length; i += BATCH_LIMIT) {
+      const batch = db.batch();
+      const chunk = relatedDocs.slice(i, i + BATCH_LIMIT);
+      for (const doc of chunk) {
+        batch.update(doc.ref, {
+          statementId: null,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+    /* eslint-enable no-await-in-loop */
+  }
+
+  await stmtRef.delete();
 }
 
 export async function reprocessStatement({
@@ -596,5 +717,5 @@ export async function createStatementFromUpload({
   });
 
   const snap = await stmtRef.withConverter(statementConverter).get();
-  return snap.data()! as Statement;
+  return snap.data()!;
 }

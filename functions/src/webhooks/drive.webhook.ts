@@ -6,6 +6,12 @@ import { getChanges } from '@src/services/drive.service.js';
 import { getOAuth2Client } from '@src/services/oauth.service.js';
 import { createStatementFromUpload, processStatement } from '@src/services/statement.service.js';
 
+type DriveWatchDoc = {
+  accountId: string;
+  pageToken?: string;
+  userId: string;
+};
+
 export async function handleDriveWebhook(req: Request, res: Response): Promise<void> {
   try {
     const channelId = req.headers['x-goog-channel-id'] as string | undefined;
@@ -31,8 +37,14 @@ export async function handleDriveWebhook(req: Request, res: Response): Promise<v
       return;
     }
 
-    const watchData = watchDoc.data()!;
+    const watchData = watchDoc.data() as DriveWatchDoc;
     const { accountId, pageToken, userId } = watchData;
+
+    if (typeof pageToken !== 'string') {
+      logger.warn('Drive webhook: missing page token', { channelId });
+      res.status(500).send('Missing page token');
+      return;
+    }
 
     const oauth2Client = await getOAuth2Client({ userId });
     const { changes, newPageToken } = await getChanges({ oauth2Client, pageToken });
@@ -45,7 +57,11 @@ export async function handleDriveWebhook(req: Request, res: Response): Promise<v
 
     for (const change of newFiles) {
       const file = change.file!;
-      const fileId = file.id!;
+      const rawId = file.id;
+      if (typeof rawId !== 'string' || rawId.length === 0) {
+        continue;
+      }
+      const fileId = rawId;
       const fileName = change.file?.name ?? 'Unknown';
 
       const existingStatement = await db

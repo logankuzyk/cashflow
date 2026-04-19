@@ -129,14 +129,14 @@ dashboardRouter.get(
         dateTo: qTo,
       } = req.query as unknown as DashboardSpendingOverTimeQuery;
       const defaults = defaultMonthRange();
-      const dateFrom = (qFrom as Date | undefined) ?? defaults.dateFrom;
-      const dateTo = (qTo as Date | undefined) ?? defaults.dateTo;
+      const dateFrom = (qFrom) ?? defaults.dateFrom;
+      const dateTo = (qTo) ?? defaults.dateTo;
 
       const groupBy = (bucket as string | undefined) ?? 'day';
 
       const series = await getSpendingOverTimeForDashboard({
-        accountId: accountId as string | undefined,
-        categoryId: categoryId as string | undefined,
+        accountId: accountId,
+        categoryId: categoryId,
         dateFrom,
         dateTo,
         groupBy: groupBy as 'day' | 'month' | 'week',

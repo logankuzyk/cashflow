@@ -4,7 +4,7 @@ import {
   type QueryDocumentSnapshot,
   Timestamp,
 } from 'firebase-admin/firestore';
-import { z } from 'zod';
+import { type z } from 'zod';
 
 function convertTimestamps(data: DocumentData): DocumentData {
   const converted: DocumentData = {};
@@ -15,7 +15,7 @@ function convertTimestamps(data: DocumentData): DocumentData {
     } else if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
       converted[key] = convertTimestamps(value as DocumentData);
     } else if (Array.isArray(value)) {
-      converted[key] = value.map((item) =>
+      converted[key] = value.map((item: unknown) =>
         item instanceof Timestamp
           ? item.toDate()
           : item !== null && typeof item === 'object'
@@ -23,6 +23,8 @@ function convertTimestamps(data: DocumentData): DocumentData {
             : item,
       );
     } else {
+      // Primitives pass through; DocumentData values are loosely typed by Firestore.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- DocumentData leaf
       converted[key] = value;
     }
   }

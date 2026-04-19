@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { FieldValue } from 'firebase-admin/firestore';
 import { v4 } from 'uuid';
+import { type z } from 'zod';
 
 import { type AuthenticatedRequest } from '@src/api/middleware/auth.js';
 import { validate } from '@src/api/middleware/validate.js';
@@ -11,6 +12,8 @@ import {
   paginationParams,
   updateReceiptRequest,
 } from '@src/schemas/index.js';
+import { createFolder, uploadFile } from '@src/services/drive.service.js';
+import { getOAuth2Client } from '@src/services/oauth.service.js';
 import {
   acceptMatch,
   getReceiptById,
@@ -20,8 +23,6 @@ import {
   rematch,
   requestCancelReceiptProcessing,
 } from '@src/services/receipt.service.js';
-import { createFolder, uploadFile } from '@src/services/drive.service.js';
-import { getOAuth2Client } from '@src/services/oauth.service.js';
 import { ensureCashflowDriveRootFolder } from '@src/services/userDrive.service.js';
 
 const receiptsRouter = Router();
@@ -119,7 +120,7 @@ receiptsRouter.get(
 receiptsRouter.post('/:id/cancel-processing', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const receiptId = req.params.id as string;
+    const receiptId = req.params.id;
     await requestCancelReceiptProcessing({ receiptId, userId });
     res.json({ data: { cancelled: true } });
   } catch (error) {
@@ -130,7 +131,7 @@ receiptsRouter.post('/:id/cancel-processing', async (req, res, next) => {
 receiptsRouter.get('/:id', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const receiptId = req.params.id as string;
+    const receiptId = req.params.id;
     const receipt = await getReceiptById({ receiptId, userId });
     res.json({ data: receipt });
   } catch (error) {
@@ -143,7 +144,8 @@ receiptsRouter.patch('/:id', validate(updateReceiptRequest), async (req, res, ne
     const { userId } = req as unknown as AuthenticatedRequest;
     const receiptId = req.params.id as string;
     const receiptRef = db.collection(`users/${userId}/receipts`).doc(receiptId);
-    await receiptRef.update({ ...req.body, updatedAt: FieldValue.serverTimestamp() });
+    const patch = req.body as z.infer<typeof updateReceiptRequest>;
+    await receiptRef.update({ ...patch, updatedAt: FieldValue.serverTimestamp() });
     const receipt = await getReceiptById({ receiptId, userId });
     res.json({ data: receipt });
   } catch (error) {
@@ -155,7 +157,7 @@ receiptsRouter.post('/:id/accept-match', validate(acceptMatchRequest), async (re
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
     const receiptId = req.params.id as string;
-    const { transactionId } = req.body;
+    const { transactionId } = req.body as z.infer<typeof acceptMatchRequest>;
     const result = await acceptMatch({ receiptId, transactionId, userId });
     res.json({ data: result });
   } catch (error) {
@@ -166,7 +168,7 @@ receiptsRouter.post('/:id/accept-match', validate(acceptMatchRequest), async (re
 receiptsRouter.post('/:id/reject-match', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const receiptId = req.params.id as string;
+    const receiptId = req.params.id;
     const receipt = await rejectMatch({ receiptId, userId });
     res.json({ data: receipt });
   } catch (error) {
@@ -177,7 +179,7 @@ receiptsRouter.post('/:id/reject-match', async (req, res, next) => {
 receiptsRouter.post('/:id/rematch', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const receiptId = req.params.id as string;
+    const receiptId = req.params.id;
     const suggestions = await rematch({ receiptId, userId });
     res.json({ data: suggestions });
   } catch (error) {
@@ -188,7 +190,7 @@ receiptsRouter.post('/:id/rematch', async (req, res, next) => {
 receiptsRouter.post('/:id/reprocess', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const receiptId = req.params.id as string;
+    const receiptId = req.params.id;
     const receipt = await processReceipt({ receiptId, userId });
     res.json({ data: receipt });
   } catch (error) {

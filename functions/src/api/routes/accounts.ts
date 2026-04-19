@@ -1,6 +1,8 @@
 import { Router } from 'express';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldValue, type Timestamp } from 'firebase-admin/firestore';
+import * as logger from 'firebase-functions/logger';
 import { v4 } from 'uuid';
+import { type z } from 'zod';
 
 import { AppError } from '@src/api/errors.js';
 import { type AuthenticatedRequest } from '@src/api/middleware/auth.js';
@@ -62,7 +64,7 @@ function getWebhookUrl(): string | undefined {
 router.post('/', validate(createAccountRequest), async (req, res, next) => {
   try {
     const { userId } = req as AuthenticatedRequest;
-    const {body} = req;
+    const body = req.body as z.infer<typeof createAccountRequest>;
 
     const oauth2Client = await getOAuth2Client({ userId });
     const rootFolderId = await ensureCashflowDriveRootFolder({ oauth2Client, userId });
@@ -97,7 +99,7 @@ router.post('/', validate(createAccountRequest), async (req, res, next) => {
         webhookUrl,
       });
     } else {
-      console.warn('Skipping Drive webhook registration (local development without DRIVE_WEBHOOK_URL)');
+      logger.warn('Skipping Drive webhook registration (local development without DRIVE_WEBHOOK_URL)');
     }
 
     res.status(201).json({
@@ -143,9 +145,12 @@ router.get('/', validate(paginationParams, 'query'), async (req, res, next) => {
           .limit(1)
           .get();
 
+        const latestCreated = latestStmt.empty
+          ? null
+          : (latestStmt.docs[0].data() as { createdAt?: Timestamp }).createdAt;
         return {
           ...account,
-          latestStatementDate: latestStmt.empty ? null : latestStmt.docs[0].data().createdAt,
+          latestStatementDate: latestCreated ?? null,
           statementCount: stmtSnap.data().count,
           transactionCount: txSnap.data().count,
         };
@@ -165,7 +170,7 @@ router.get('/', validate(paginationParams, 'query'), async (req, res, next) => {
 router.get('/:id', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const id = req.params.id as string;
+    const {id} = req.params;
 
     const snap = await accountsCol(userId).doc(id).get();
     if (!snap.exists || snap.data()?.isDeleted) {
@@ -188,7 +193,11 @@ router.get('/:id', async (req, res, next) => {
 
     const driveWatch = watchSnap.empty
       ? { active: false, expiresAt: null }
-      : { active: true, expiresAt: watchSnap.docs[0].data().expiration ?? null };
+      : {
+          active: true,
+          expiresAt:
+            (watchSnap.docs[0].data() as { expiration?: Timestamp }).expiration ?? null,
+        };
 
     res.json({
       data: {
@@ -215,7 +224,8 @@ router.patch('/:id', validate(updateAccountRequest), async (req, res, next) => {
       throw AppError.notFound(`Account not found: ${id}`);
     }
 
-    await ref.update({ ...req.body, updatedAt: FieldValue.serverTimestamp() });
+    const patch = req.body as z.infer<typeof updateAccountRequest>;
+    await ref.update({ ...patch, updatedAt: FieldValue.serverTimestamp() });
     const updated = await ref.get();
 
     res.json({ data: updated.data() });
@@ -228,7 +238,7 @@ router.patch('/:id', validate(updateAccountRequest), async (req, res, next) => {
 router.delete('/:id', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const id = req.params.id as string;
+    const {id} = req.params;
 
     const ref = accountsCol(userId).doc(id);
     const snap = await ref.get();
@@ -277,7 +287,7 @@ router.delete('/:id', async (req, res, next) => {
 router.get('/:id/files', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const id = req.params.id as string;
+    const {id} = req.params;
 
     const snap = await accountsCol(userId).doc(id).get();
     if (!snap.exists) {
@@ -301,7 +311,7 @@ router.get('/:id/files', async (req, res, next) => {
 router.post('/:id/refresh-watch', async (req, res, next) => {
   try {
     const { userId } = req as unknown as AuthenticatedRequest;
-    const id = req.params.id as string;
+    const {id} = req.params;
 
     const snap = await accountsCol(userId).doc(id).get();
     if (!snap.exists) {

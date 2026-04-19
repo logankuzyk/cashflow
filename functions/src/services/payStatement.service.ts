@@ -51,7 +51,7 @@ export async function processPayStatement({
   if (!snap.exists) {
     throw AppError.notFound(`Pay statement ${payStatementId} not found`);
   }
-  const row = snap.data()! as PayStatement;
+  const row = snap.data()!;
 
   if (row.status !== 'pending') {
     throw AppError.conflict(`Pay statement status is '${row.status}', expected 'pending'`);
@@ -72,7 +72,7 @@ export async function processPayStatement({
 
     const cancelIfRequested = async () => {
       const r = await docRef.get();
-      if ((r.data() as PayStatement | undefined)?.processingCancelRequested === true) {
+      if ((r.data())?.processingCancelRequested === true) {
         throw AppError.conflict('Pay statement processing was cancelled');
       }
     };
@@ -86,7 +86,7 @@ export async function processPayStatement({
 
     await cancelIfRequested();
 
-    let lineItems: PayStubLineItem[] = extraction.lineItems.map((li) => ({
+    const lineItems: PayStubLineItem[] = extraction.lineItems.map((li) => ({
       amount: li.amount,
       description: li.description,
       kind: li.kind,
@@ -146,7 +146,7 @@ export async function processPayStatement({
       updatedAt: FieldValue.serverTimestamp(),
     });
 
-    return (await docRef.get()).data()! as PayStatement;
+    return (await docRef.get()).data()!;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown processing error';
     await docRef
@@ -217,7 +217,7 @@ export async function createPayStatementFromUpload({
     webViewLink,
   });
 
-  return (await payStatementsCol(userId).doc(id).get()).data()! as PayStatement;
+  return (await payStatementsCol(userId).doc(id).get()).data()!;
 }
 
 export async function resetPayStatementForReprocess({
@@ -238,7 +238,7 @@ export async function resetPayStatementForReprocess({
     status: 'pending',
     updatedAt: FieldValue.serverTimestamp(),
   });
-  return (await ref.get()).data()! as PayStatement;
+  return (await ref.get()).data()!;
 }
 
 export async function getPayStatementById({
@@ -252,7 +252,7 @@ export async function getPayStatementById({
   if (!snap.exists) {
     throw AppError.notFound(`Pay statement ${payStatementId} not found`);
   }
-  return snap.data()! as PayStatement;
+  return snap.data()!;
 }
 
 export async function getPayStatements({
@@ -273,7 +273,7 @@ export async function getPayStatements({
     }
   }
   const snap = await query.limit(limit + 1).get();
-  let data = snap.docs.map((d) => d.data() as PayStatement);
+  let data = snap.docs.map((d) => d.data());
   const hasMore = data.length > limit;
   if (hasMore) {
     data = data.slice(0, limit);

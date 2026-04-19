@@ -260,7 +260,7 @@ describe('buildCategorySuggestionsResponseJsonSchema', () => {
     const items = suggestionList.items as Record<string, unknown>;
     const itemProperties = items.properties as Record<string, unknown>;
     expect(itemProperties.categoryId).toEqual({
-      oneOf: [{ type: 'null' }, { type: 'string', enum: ['a', 'b'] }],
+      oneOf: [{ type: 'null' }, { enum: ['a', 'b'], type: 'string' }],
     });
   });
 

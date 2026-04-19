@@ -21,9 +21,9 @@ export const accountDoc = accountBase.extend({
   driveFolderId: z.string(),
   userId: z.string(),
   createdAt: firestoreTimestamp,
-  updatedAt: firestoreTimestamp,
-  isDeleted: z.boolean().default(false).optional(),
   deletedAt: firestoreTimestamp.nullable().optional(),
+  isDeleted: z.boolean().default(false).optional(),
+  updatedAt: firestoreTimestamp,
 });
 
 export type Account = z.infer<typeof accountDoc>;

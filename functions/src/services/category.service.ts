@@ -57,7 +57,7 @@ function chunkIds<T>(ids: T[], size: number): T[][] {
 
 async function fetchCategoriesForUser(userId: string): Promise<Category[]> {
   const snap = await categoriesCollection(userId).withConverter(categoryConverter).get();
-  return snap.docs.map((docSnap) => docSnap.data() as Category);
+  return snap.docs.map((docSnap) => docSnap.data());
 }
 
 function categoryMapById(categories: Category[]): Map<string, Category> {
@@ -298,7 +298,7 @@ export async function createCategory({
   if (created === undefined) {
     throw AppError.internal('Failed to load category after create');
   }
-  return created as Category;
+  return created;
 }
 
 export async function getCategoriesForSuggestionPrompt(userId: string): Promise<{
@@ -389,7 +389,7 @@ export async function getCategoryById({
     childrenRaw.map((child) => attachUsageStats(userId, child)),
   );
 
-  const withStats = await attachUsageStats(userId, category as Category);
+  const withStats = await attachUsageStats(userId, category);
   const childCount = children.length;
 
   return {
@@ -568,7 +568,7 @@ export async function updateCategory({
   if (updated === undefined) {
     throw AppError.internal('Failed to load category after update');
   }
-  return updated as Category;
+  return updated;
 }
 
 export async function deleteCategory({

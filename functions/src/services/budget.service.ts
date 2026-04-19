@@ -24,8 +24,6 @@ import {
   type Category,
   type CreateBudgetRequest,
   type CreateBudgetPlannedItemRequest,
-  type Item,
-  type Transaction,
   type UpdateBudgetPlannedItemRequest,
   type UpdateBudgetRequest,
 } from '@src/schemas/index.js';
@@ -150,7 +148,7 @@ export function getPeriodBounds({
 
 async function fetchUserCategories({ userId }: { userId: string }): Promise<Category[]> {
   const snapshot = await categoryCollection(userId).get();
-  return snapshot.docs.map((doc) => doc.data() as Category);
+  return snapshot.docs.map((doc) => doc.data());
 }
 
 function collectDescendantCategoryIds({
@@ -221,11 +219,11 @@ export async function computeCategorySpend({
       .where('date', '>=', fromTs)
       .where('date', '<=', toTs)
       .get();
-    const txnIds = [...new Set(snapshot.docs.map((d) => (d.data() as Item).transactionId))];
+    const txnIds = [...new Set(snapshot.docs.map((d) => (d.data()).transactionId))];
     const transferFlags = await loadIsTransferFlags({ transactionIds: txnIds, userId });
     let partial = 0;
     for (const doc of snapshot.docs) {
-      const row = doc.data() as Item;
+      const row = doc.data();
       if (transferFlags.get(row.transactionId) === true) {
         continue;
       }
@@ -243,7 +241,7 @@ export async function computeCategorySpend({
       .get();
     let partial = 0;
     for (const doc of snapshot.docs) {
-      const row = doc.data() as Transaction;
+      const row = doc.data();
       if (row.isTransfer) {
         continue;
       }
@@ -289,10 +287,10 @@ async function computePlannedLineActualSpend({
       .where('date', '>=', fromTs)
       .where('date', '<=', toTs)
       .get();
-    const txnIds = [...new Set(itemSnap.docs.map((d) => (d.data() as Item).transactionId))];
+    const txnIds = [...new Set(itemSnap.docs.map((d) => (d.data()).transactionId))];
     const transferFlags = await loadIsTransferFlags({ transactionIds: txnIds, userId });
     for (const doc of itemSnap.docs) {
-      const row = doc.data() as Item;
+      const row = doc.data();
       if (transferFlags.get(row.transactionId) === true) {
         continue;
       }
@@ -309,7 +307,7 @@ async function computePlannedLineActualSpend({
       .where('itemCount', '==', 0)
       .get();
     for (const doc of txnSnap.docs) {
-      const row = doc.data() as Transaction;
+      const row = doc.data();
       if (row.isTransfer) {
         continue;
       }
@@ -342,7 +340,7 @@ export async function listBudgetPlannedItemsWithActuals({
   const itemsSnap = await col.orderBy('label').get();
   const rows: BudgetPlannedItemResponse[] = [];
   for (const doc of itemsSnap.docs) {
-    const item = doc.data() as BudgetPlannedItem;
+    const item = doc.data();
     const actualSpend = await computePlannedLineActualSpend({
       budget,
       categories,
@@ -594,12 +592,12 @@ async function computeUnbudgetedSpend({
       .get(),
   ]);
 
-  const itemTxnIds = [...new Set(itemSnapshot.docs.map((d) => (d.data() as Item).transactionId))];
+  const itemTxnIds = [...new Set(itemSnapshot.docs.map((d) => (d.data()).transactionId))];
   const itemTransferFlags = await loadIsTransferFlags({ transactionIds: itemTxnIds, userId });
 
   let raw = 0;
   for (const doc of itemSnapshot.docs) {
-    const item = doc.data() as Item;
+    const item = doc.data();
     if (itemTransferFlags.get(item.transactionId) === true) {
       continue;
     }
@@ -612,7 +610,7 @@ async function computeUnbudgetedSpend({
     }
   }
   for (const doc of transactionSnapshot.docs) {
-    const transaction = doc.data() as Transaction;
+    const transaction = doc.data();
     if (transaction.isTransfer) {
       continue;
     }
@@ -656,7 +654,7 @@ export async function createBudget({
   });
 
   const docRef = budgetCollection(userId).doc(budgetId);
-  const created = (await docRef.get()).data() as Budget | undefined;
+  const created = (await docRef.get()).data();
   if (!created) {
     throw AppError.internal('Failed to read budget after create');
   }
@@ -708,7 +706,7 @@ export async function getBudgetById({
   if (!snapshot.exists) {
     throw AppError.notFound(`Budget not found: ${budgetId}`);
   }
-  const budget = snapshot.data() as Budget | undefined;
+  const budget = snapshot.data();
   if (!budget) {
     throw AppError.notFound(`Budget not found: ${budgetId}`);
   }
@@ -751,7 +749,7 @@ export async function getBudgetReport({ userId }: { userId: string }): Promise<B
     budgetCollection(userId).get(),
     fetchUserCategories({ userId }),
   ]);
-  const budgets = budgetSnapshot.docs.map((doc) => doc.data() as Budget);
+  const budgets = budgetSnapshot.docs.map((doc) => doc.data());
   const rows = await Promise.all(
     budgets.map((budget) => toBudgetResponse({ budget, categories, userId })),
   );
@@ -783,7 +781,7 @@ export async function getBudgets({ userId }: { userId: string }): Promise<Budget
     budgetCollection(userId).get(),
     fetchUserCategories({ userId }),
   ]);
-  const budgets = budgetSnapshot.docs.map((doc) => doc.data() as Budget);
+  const budgets = budgetSnapshot.docs.map((doc) => doc.data());
   return Promise.all(budgets.map((budget) => toBudgetResponse({ budget, categories, userId })));
 }
 
@@ -801,7 +799,7 @@ export async function updateBudget({
   if (!snapshot.exists) {
     throw AppError.notFound(`Budget not found: ${budgetId}`);
   }
-  const existing = snapshot.data() as Budget | undefined;
+  const existing = snapshot.data();
   if (!existing) {
     throw AppError.notFound(`Budget not found: ${budgetId}`);
   }
@@ -835,7 +833,7 @@ export async function updateBudget({
   }
 
   await docRef.update(patch);
-  const updated = (await docRef.get()).data() as Budget | undefined;
+  const updated = (await docRef.get()).data();
   if (!updated) {
     throw AppError.internal('Failed to read budget after update');
   }

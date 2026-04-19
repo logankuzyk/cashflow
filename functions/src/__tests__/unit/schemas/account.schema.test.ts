@@ -126,8 +126,8 @@ describe('accountDoc', () => {
   it('accepts Firestore-style timestamp objects', () => {
     const doc = {
       ...validDoc,
-      createdAt: { _seconds: 1704067200, _nanoseconds: 0 },
-      updatedAt: { _seconds: 1704067200, _nanoseconds: 0 },
+      createdAt: { _nanoseconds: 0, _seconds: 1704067200 },
+      updatedAt: { _nanoseconds: 0, _seconds: 1704067200 },
     };
     const result = accountDoc.parse(doc);
     expect(result.createdAt).toBeInstanceOf(Date);
