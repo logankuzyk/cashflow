@@ -7,7 +7,7 @@ export type Transaction = {
   accountId: string;
   categoryId: string | null;
   receiptId: string | null;
-  statementId: string;
+  statementId: string | null;
   userId: string;
   amount: number;
   categoryPath: string[];
@@ -27,6 +27,7 @@ export type Transaction = {
 export type TransactionListItem = Transaction & {
   accountName?: string;
   categoryName?: string | null;
+  isListTransferAggregate?: boolean;
   receiptStatus?: string | null;
 };
 
@@ -85,14 +86,11 @@ type PaginatedResponse<T> = {
 };
 
 export const transactionsApi = {
-  list(params?: TransactionFilters & { limit?: number; cursor?: string }) {
-    return api.get<PaginatedResponse<TransactionListItem>>('/transactions', params as Record<string, string | number | boolean | undefined>);
-  },
-  get(id: string) {
-    return api.get<{ data: TransactionDetail }>(`/transactions/${id}`);
-  },
-  update(id: string, data: { categoryId?: string | null; merchant?: string; notes?: string; status?: TransactionStatus }) {
-    return api.patch<{ data: Transaction }>(`/transactions/${id}`, data);
+  bulkCategorize(categoryId: string, transactionIds: string[]) {
+    return api.post<{ data: { updated: string[]; skippedHasItems: string[]; notFound: string[] } }>(
+      '/transactions/bulk-categorize',
+      { categoryId, transactionIds },
+    );
   },
   bulkConfirm(transactionIds: string[]) {
     return api.post<{ data: { confirmed: string[]; alreadyConfirmed: string[]; notFound: string[] } }>(
@@ -100,13 +98,23 @@ export const transactionsApi = {
       { transactionIds },
     );
   },
-  bulkCategorize(categoryId: string, transactionIds: string[]) {
-    return api.post<{ data: { updated: string[]; skippedHasItems: string[]; notFound: string[] } }>(
-      '/transactions/bulk-categorize',
-      { categoryId, transactionIds },
+  detectTransfers(params?: { dateFrom?: string; dateTo?: string }) {
+    return api.post<{ data: { pairsLinked: number } }>(
+      '/transactions/detect-transfers',
+      undefined,
+      params as Record<string, string | number | boolean | undefined>,
     );
+  },
+  get(id: string) {
+    return api.get<{ data: TransactionDetail }>(`/transactions/${id}`);
+  },
+  list(params?: TransactionFilters & { limit?: number; cursor?: string }) {
+    return api.get<PaginatedResponse<TransactionListItem>>('/transactions', params as Record<string, string | number | boolean | undefined>);
   },
   summary(params: { groupBy: string; accountId?: string; dateFrom?: string; dateTo?: string; status?: TransactionStatus }) {
     return api.get<{ data: TransactionSummaryItem[] }>('/transactions/summary', params as Record<string, string>);
+  },
+  update(id: string, data: { categoryId?: string | null; merchant?: string; notes?: string; status?: TransactionStatus }) {
+    return api.patch<{ data: Transaction }>(`/transactions/${id}`, data);
   },
 };

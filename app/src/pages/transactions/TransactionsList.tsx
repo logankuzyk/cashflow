@@ -1,8 +1,7 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useSearch, Link } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { useNavigate, useSearch, Link } from '@tanstack/react-router';
 import {
+  ArrowLeftRight,
   BarChart3,
   CheckCircle2,
   Package,
@@ -11,32 +10,35 @@ import {
   Tags,
   X,
 } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
-import { Select } from '@/components/ui/Select';
-import { Spinner } from '@/components/ui/Spinner';
-import { Card, CardContent } from '@/components/ui/Card';
-import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { toast } from 'sonner';
+
+import { accountsApi } from '@/api/accounts';
+import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
 import {
   transactionsApi,
   type TransactionFilters,
   type TransactionListItem,
 } from '@/api/transactions';
-import { accountsApi } from '@/api/accounts';
-import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
+import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { Spinner } from '@/components/ui/Spinner';
+import { usePaginated } from '@/hooks/usePaginated';
+import { cn } from '@/lib/cn';
 import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 import { formatCompactDate, formatCurrency } from '@/lib/format';
-import { cn } from '@/lib/cn';
-import { usePaginated } from '@/hooks/usePaginated';
 
 function flattenCategories(
   nodes: CategoryTreeNode[],
   depth = 0,
-): Array<{ value: string; label: string }> {
+): { value: string; label: string }[] {
   return nodes.flatMap((node) => [
-    { value: node.id, label: '\u2003'.repeat(depth) + node.name },
+    { label: '\u2003'.repeat(depth) + node.name, value: node.id },
     ...flattenCategories(node.children, depth + 1),
   ]);
 }
@@ -60,9 +62,9 @@ export default function TransactionsListPage() {
   const updateSearch = useCallback(
     (updates: Record<string, unknown>) => {
       navigate({
-        to: '/transactions',
-        search: { ...search, ...updates } as Record<string, string>,
         replace: true,
+        search: { ...search, ...updates } as Record<string, string>,
+        to: '/transactions',
       });
     },
     [navigate, search],
@@ -73,7 +75,7 @@ export default function TransactionsListPage() {
       updateSearch({ search: searchInput || undefined });
     }, 300);
     return () => clearTimeout(timer);
-  }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [searchInput, updateSearch]);
 
   useEffect(() => {
     setSearchInput(search.search ?? '');
@@ -112,32 +114,32 @@ export default function TransactionsListPage() {
 
   const clearFilters = () => {
     navigate({
-      to: '/transactions',
-      search: search.search ? { search: search.search } : {},
       replace: true,
+      search: search.search ? { search: search.search } : {},
+      to: '/transactions',
     });
   };
 
   // Reference data for filter dropdowns
   const accountsQuery = useQuery({
-    queryKey: ['accounts', 'list-all'],
     queryFn: () => accountsApi.list({ limit: 100 }),
+    queryKey: ['accounts', 'list-all'],
   });
   const accountOptions = (accountsQuery.data?.data ?? []).map((a) => ({
-    value: a.id,
     label: a.name,
+    value: a.id,
   }));
 
   const categoriesQuery = useQuery({
-    queryKey: ['categories', 'list'],
     queryFn: () => categoriesApi.list(),
+    queryKey: ['categories', 'list'],
   });
   const categoryOptions = flattenCategories(categoriesQuery.data?.data ?? []);
 
   // Paginated transaction list
   const txQuery = usePaginated<TransactionListItem>(
     ['transactions', 'list', filters],
-    (cursor) => transactionsApi.list({ ...filters, limit: 25, cursor }),
+    (cursor) => transactionsApi.list({ ...filters, cursor, limit: 25 }),
   );
   const transactions = txQuery.data?.pages.flatMap((p) => p.data) ?? [];
 
@@ -180,6 +182,15 @@ export default function TransactionsListPage() {
   // Summary toggle
   const [showSummary, setShowSummary] = useState(false);
   const summaryQuery = useQuery({
+    enabled: showSummary,
+    queryFn: () =>
+      transactionsApi.summary({
+        accountId: filters.accountId,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+        groupBy: 'month',
+        status: filters.status,
+      }),
     queryKey: [
       'transactions',
       'summary',
@@ -190,26 +201,18 @@ export default function TransactionsListPage() {
         status: filters.status,
       },
     ],
-    queryFn: () =>
-      transactionsApi.summary({
-        groupBy: 'month',
-        accountId: filters.accountId,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-        status: filters.status,
-      }),
-    enabled: showSummary,
   });
 
   // Bulk actions
   const [isBulkLoading, setIsBulkLoading] = useState(false);
+  const [isDetectTransfersLoading, setIsDetectTransfersLoading] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
 
   const handleBulkConfirm = async () => {
     setIsBulkLoading(true);
     try {
       const result = await transactionsApi.bulkConfirm([...selectedIds]);
-      const { confirmed, alreadyConfirmed } = result.data;
+      const { alreadyConfirmed, confirmed } = result.data;
       toast.success(
         `Confirmed ${confirmed.length} transaction${confirmed.length !== 1 ? 's' : ''}.` +
           (alreadyConfirmed.length > 0
@@ -230,7 +233,7 @@ export default function TransactionsListPage() {
     setIsBulkLoading(true);
     try {
       const result = await transactionsApi.bulkCategorize(categoryId, [...selectedIds]);
-      const { updated, skippedHasItems } = result.data;
+      const { skippedHasItems, updated } = result.data;
       toast.success(
         `Categorized ${updated.length} transaction${updated.length !== 1 ? 's' : ''}.` +
           (skippedHasItems.length > 0
@@ -248,19 +251,58 @@ export default function TransactionsListPage() {
     }
   };
 
+  const handleDetectTransfers = async () => {
+    setIsDetectTransfersLoading(true);
+    try {
+      const range: { dateFrom?: string; dateTo?: string } = {};
+      if (filters.dateFrom) range.dateFrom = filters.dateFrom;
+      if (filters.dateTo) range.dateTo = filters.dateTo;
+      const result = await transactionsApi.detectTransfers(
+        Object.keys(range).length > 0 ? range : undefined,
+      );
+      const n = result.data.pairsLinked;
+      toast.success(
+        n === 0
+          ? 'No new transfer pairs found.'
+          : `Linked ${n} transfer pair${n !== 1 ? 's' : ''}.`,
+      );
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      invalidateDashboardAndBudgets(queryClient);
+    } catch {
+      toast.error('Failed to detect transfers');
+    } finally {
+      setIsDetectTransfersLoading(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
         title="Transactions"
         actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowSummary((s) => !s)}
-          >
-            <BarChart3 size={16} />
-            Summary
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isDetectTransfersLoading}
+              onClick={() => void handleDetectTransfers()}
+            >
+              {isDetectTransfersLoading ? (
+                <Spinner size="sm" />
+              ) : (
+                <ArrowLeftRight size={16} />
+              )}
+              Link transfers
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowSummary((s) => !s)}
+            >
+              <BarChart3 size={16} />
+              Summary
+            </Button>
+          </div>
         }
       />
 
@@ -448,9 +490,9 @@ export default function TransactionsListPage() {
 
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-semibold text-text-primary truncate">
-                  {tx.merchant}
+                  {tx.isListTransferAggregate ? tx.description : tx.merchant}
                 </p>
-                {tx.description && (
+                {!tx.isListTransferAggregate && tx.description && (
                   <p className="text-xs text-text-secondary truncate">
                     {tx.description}
                   </p>
@@ -469,8 +511,12 @@ export default function TransactionsListPage() {
 
               <AmountDisplay
                 amount={tx.amount}
+                colorize={!tx.isListTransferAggregate}
                 size="sm"
-                className="shrink-0 w-24 text-right"
+                className={cn(
+                  'shrink-0 w-24 text-right',
+                  tx.isListTransferAggregate && 'text-text-primary',
+                )}
               />
 
               <span

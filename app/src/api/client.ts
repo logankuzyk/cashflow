@@ -1,5 +1,5 @@
-import { auth } from '@/lib/firebase';
 import { API_BASE_URL } from '@/lib/constants';
+import { auth } from '@/lib/firebase';
 
 export type ApiErrorResponse = {
   code: string;
@@ -57,8 +57,8 @@ async function request<T>(
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
       ...options.headers,
     },
   });
@@ -68,8 +68,8 @@ async function request<T>(
     const retryResponse = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers: {
-        'Content-Type': 'application/json',
         Authorization: `Bearer ${freshToken}`,
+        'Content-Type': 'application/json',
         ...options.headers,
       },
     });
@@ -84,6 +84,9 @@ async function request<T>(
         err?.details,
       );
     }
+    if (retryResponse.status === 204) {
+      return undefined as T;
+    }
     const body = await retryResponse.json();
     return body.data as T;
   }
@@ -97,6 +100,10 @@ async function request<T>(
       response.status,
       err?.details,
     );
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   const body = await response.json();
@@ -117,21 +124,46 @@ export const api = {
     return request<T>(`${path}${query ? `?${query}` : ''}`);
   },
 
-  post<T>(path: string, body?: unknown): Promise<T> {
-    return request<T>(path, {
-      method: 'POST',
+  post<T>(
+    path: string,
+    body?: unknown,
+    params?: Record<string, string | number | boolean | undefined>,
+  ): Promise<T> {
+    const searchParams = new URLSearchParams();
+    if (params) {
+      for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== '') {
+          searchParams.set(key, String(value));
+        }
+      }
+    }
+    const query = searchParams.toString();
+    return request<T>(`${path}${query ? `?${query}` : ''}`, {
       body: body ? JSON.stringify(body) : undefined,
+      method: 'POST',
     });
   },
 
   patch<T>(path: string, body?: unknown): Promise<T> {
     return request<T>(path, {
-      method: 'PATCH',
       body: body ? JSON.stringify(body) : undefined,
+      method: 'PATCH',
     });
   },
 
-  delete<T>(path: string): Promise<T> {
-    return request<T>(path, { method: 'DELETE' });
+  delete<T>(
+    path: string,
+    params?: Record<string, string | number | boolean | undefined>,
+  ): Promise<T> {
+    const searchParams = new URLSearchParams();
+    if (params) {
+      for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined && value !== '') {
+          searchParams.set(key, String(value));
+        }
+      }
+    }
+    const query = searchParams.toString();
+    return request<T>(`${path}${query ? `?${query}` : ''}`, { method: 'DELETE' });
   },
 };
