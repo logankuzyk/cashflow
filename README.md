@@ -50,11 +50,16 @@ From `functions/`:
 
 ```bash
 cp .env.example .env
+cp .env.local.example .env.local
 ```
 
-Edit `functions/.env` with real values (see [`functions/README.md`](functions/README.md) for each variable). For emulators, set `CORS_ORIGIN` to your Vite origin exactly, e.g. `http://localhost:5173` (the `cors` middleware uses a single origin string).
+Edit **`functions/.env`** for non-secrets (`CORS_ORIGIN`, `GOOGLE_OAUTH_REDIRECT_URI`). Edit **`functions/.env.local`** for API keys and OAuth secrets (see [`functions/README.md`](functions/README.md)). For emulators, set `CORS_ORIGIN` to your Vite origin exactly, e.g. `http://localhost:5173`.
 
-Optional: create `functions/.secret.local` only for local overrides Firebase CLI documents for emulated secrets (never commit it; it is gitignored).
+Do not put secret names that match `defineSecret` in `functions/.env`, or **`firebase deploy` will fail** with a secret/non-secret overlap error.
+
+**CORS:** Keep **`CORS_ORIGIN`** in `functions/.env` set to your **production** Hosting URL (e.g. `https://<project>.web.app`). For local Vite, add **`CORS_ORIGIN=http://localhost:5173`** to `functions/.env.local` so the emulator overrides it without changing what you deploy.
+
+Optional: `functions/.secret.local` for additional emulator secret overrides (gitignored; see Firebase docs).
 
 ### 4. Web app environment
 

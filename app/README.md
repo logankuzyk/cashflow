@@ -24,31 +24,29 @@ npm install
 
 ```bash
 cp .env.example .env
+cp .env.development.local.example .env.development.local
+cp .env.production.example .env.production
 ```
 
-Edit `.env`:
+Edit **`.env`** (shared Firebase + OAuth client):
 
 | Variable | Description |
 |----------|-------------|
 | `VITE_FIREBASE_API_KEY` | Firebase Web API key (Project settings → General). |
 | `VITE_FIREBASE_AUTH_DOMAIN` | Usually `<project-id>.firebaseapp.com`. |
 | `VITE_FIREBASE_PROJECT_ID` | Firebase project ID. |
-| `VITE_API_BASE_URL` | Base URL for the HTTP API **including** the `/api` function path. |
 | `VITE_GOOGLE_CLIENT_ID` | Google OAuth **Web client** ID (same as backend OAuth client). |
 
-**Local emulator example** (replace `YOUR_PROJECT_ID`):
+**API base URL** must not live in `.env` alone — the same file is used when you run `npm run build`, which would ship localhost URLs to Hosting.
 
-```env
-VITE_API_BASE_URL=http://localhost:5001/YOUR_PROJECT_ID/us-central1/api
-```
+| File | When | Set |
+|------|------|-----|
+| `.env.development.local` | `npm run dev` | `VITE_API_BASE_URL=http://localhost:5001/<PROJECT>/us-central1/api` |
+| `.env.production` | `npm run build` | `VITE_API_BASE_URL=https://us-central1-<PROJECT>.cloudfunctions.net/api` |
 
-**Production example:**
+Replace `<PROJECT>` with your Firebase project ID in both files.
 
-```env
-VITE_API_BASE_URL=https://us-central1-YOUR_PROJECT_ID.cloudfunctions.net/api
-```
-
-Vite only exposes variables prefixed with `VITE_`. After changing `.env`, restart `npm run dev`.
+Vite only exposes variables prefixed with `VITE_`. After changing env files, restart `npm run dev`.
 
 ### 3. Run the dev server
 
@@ -62,7 +60,7 @@ Default URL: `http://localhost:5173`. Ensure the Functions emulator (or producti
 
 ## Production build
 
-Set production values in `.env` or `.env.production` / `.env.production.local`, then:
+Ensure **`app/.env.production`** sets `VITE_API_BASE_URL` to your deployed Cloud Function URL (not localhost). Shared Firebase keys come from **`.env`**. Then:
 
 ```bash
 npm run build
