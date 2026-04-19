@@ -22,7 +22,7 @@ export type StatementDetail = Statement & {
   driveFileUrl?: string;
   duplicatesSkipped?: number;
   processingDurationMs?: number | null;
-  processingLog?: Array<{ status: string; timestamp: string }>;
+  processingLog?: { status: string; timestamp: string }[];
 };
 
 type PaginatedResponse<T> = {
@@ -31,19 +31,24 @@ type PaginatedResponse<T> = {
 };
 
 export const statementsApi = {
-  list(params?: { limit?: number; cursor?: string; accountId?: string; status?: string; dateFrom?: string; dateTo?: string }) {
-    return api.get<PaginatedResponse<Statement>>('/statements', params);
+  cancelProcessing(id: string) {
+    return api.post<{ data: { cancelled: boolean } }>(`/statements/${id}/cancel-processing`);
   },
   get(id: string) {
     return api.get<{ data: StatementDetail }>(`/statements/${id}`);
   },
-  upload(data: { accountId: string; fileName: string; fileContent: string }) {
-    return api.post<{ data: Statement }>('/statements/upload', data);
+  list(params?: { limit?: number; cursor?: string; accountId?: string; status?: string; dateFrom?: string; dateTo?: string }) {
+    return api.get<PaginatedResponse<Statement>>('/statements', params);
+  },
+  remove(id: string, params: { deleteTransactions: boolean }) {
+    return api.delete<void>(`/statements/${id}`, {
+      deleteTransactions: params.deleteTransactions,
+    });
   },
   reprocess(id: string) {
     return api.post<{ data: Statement }>(`/statements/${id}/reprocess`);
   },
-  cancelProcessing(id: string) {
-    return api.post<{ data: { cancelled: boolean } }>(`/statements/${id}/cancel-processing`);
+  upload(data: { accountId: string; fileName: string; fileContent: string }) {
+    return api.post<{ data: Statement }>('/statements/upload', data);
   },
 };

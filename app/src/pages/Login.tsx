@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { useAuth } from '@/hooks/useAuth';
+import { useEffect } from 'react';
+
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { useAuth } from '@/hooks/useAuth';
 
 export default function LoginPage() {
   const { isAuthenticated, signIn } = useAuth();

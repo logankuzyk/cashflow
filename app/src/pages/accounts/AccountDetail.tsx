@@ -1,11 +1,7 @@
-import { useState, useMemo } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { ResponsiveLine } from '@nivo/line';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, Link } from '@tanstack/react-router';
-import { useForm, Controller } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { toast } from 'sonner';
-import { ResponsiveLine } from '@nivo/line';
 import {
   ArrowLeft,
   Edit2,
@@ -16,20 +12,25 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { useForm, Controller } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
+import { accountsApi, type UpdateAccountRequest } from '@/api/accounts';
+import { ApiError } from '@/api/client';
+import { dashboardApi } from '@/api/dashboard';
+import { StatusBadge } from '@/components/domain/StatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardTitle } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
-import { StatusBadge } from '@/components/domain/StatusBadge';
-import { accountsApi, type UpdateAccountRequest } from '@/api/accounts';
-import { dashboardApi } from '@/api/dashboard';
-import { ApiError } from '@/api/client';
+import { cn } from '@/lib/cn';
 import { formatDate, formatFileSize } from '@/lib/format';
 import { cashflowNivoTheme, CHART_COLORS } from '@/lib/nivoTheme';
-import { cn } from '@/lib/cn';
 
 const editAccountSchema = z.object({
   currency: z.string().min(1, 'Currency is required'),
@@ -46,32 +47,32 @@ const editAccountSchema = z.object({
 type EditAccountFormData = z.infer<typeof editAccountSchema>;
 
 const typeOptions = [
-  { value: 'checking', label: 'Checking' },
-  { value: 'savings', label: 'Savings' },
-  { value: 'credit_card', label: 'Credit Card' },
-  { value: 'investment', label: 'Investment' },
+  { label: 'Checking', value: 'checking' },
+  { label: 'Savings', value: 'savings' },
+  { label: 'Credit Card', value: 'credit_card' },
+  { label: 'Investment', value: 'investment' },
 ];
 
 export default function AccountDetailPage() {
-  const { id } = useParams({ strict: false }) as { id: string };
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
 
   const accountQuery = useQuery({
-    queryKey: ['accounts', id],
     queryFn: () => accountsApi.get(id),
+    queryKey: ['accounts', id],
   });
 
   const filesQuery = useQuery({
-    queryKey: ['accounts', id, 'files'],
     queryFn: () => accountsApi.listFiles(id),
+    queryKey: ['accounts', id, 'files'],
   });
 
   const spendingQuery = useQuery({
-    queryKey: ['dashboard', 'spending-over-time', { accountId: id }],
     queryFn: () => dashboardApi.spendingOverTime({ accountId: id }),
+    queryKey: ['dashboard', 'spending-over-time', { accountId: id }],
   });
 
   const account = accountQuery.data?.data;
@@ -80,10 +81,6 @@ export default function AccountDetailPage() {
 
   const refreshWatchMutation = useMutation({
     mutationFn: () => accountsApi.refreshWatch(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts', id] });
-      toast.success('Drive watch refreshed');
-    },
     onError: (error) => {
       if (error instanceof ApiError) {
         toast.error(error.message);
@@ -91,15 +88,14 @@ export default function AccountDetailPage() {
         toast.error('Failed to refresh watch');
       }
     },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts', id] });
+      toast.success('Drive watch refreshed');
+    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: () => accountsApi.delete(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      toast.success('Account deleted');
-      navigate({ to: '/accounts' });
-    },
     onError: (error) => {
       if (error instanceof ApiError) {
         toast.error(error.message);
@@ -107,16 +103,15 @@ export default function AccountDetailPage() {
         toast.error('Failed to delete account');
       }
     },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      toast.success('Account deleted');
+      navigate({ to: '/accounts' });
+    },
   });
 
   const updateMutation = useMutation({
     mutationFn: (data: UpdateAccountRequest) => accountsApi.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts', id] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      toast.success('Account updated');
-      setIsEditOpen(false);
-    },
     onError: (error) => {
       if (error instanceof ApiError) {
         toast.error(error.message);
@@ -124,14 +119,20 @@ export default function AccountDetailPage() {
         toast.error('Failed to update account');
       }
     },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['accounts', id] });
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      toast.success('Account updated');
+      setIsEditOpen(false);
+    },
   });
 
   const {
-    register,
-    handleSubmit,
     control,
-    reset,
     formState: { errors },
+    handleSubmit,
+    register,
+    reset,
   } = useForm<EditAccountFormData>({
     resolver: zodResolver(editAccountSchema),
   });
@@ -156,17 +157,17 @@ export default function AccountDetailPage() {
     if (!spendingData) return [];
     return [
       {
-        id: 'Income',
         color: CHART_COLORS.income,
         data: spendingData.map((d) => ({ x: d.groupLabel, y: d.totalIncome })),
+        id: 'Income',
       },
       {
-        id: 'Expenses',
         color: CHART_COLORS.expense,
         data: spendingData.map((d) => ({
           x: d.groupLabel,
           y: Math.abs(d.totalExpenses),
         })),
+        id: 'Expenses',
       },
     ];
   }, [spendingData]);
@@ -296,8 +297,8 @@ export default function AccountDetailPage() {
               size="sm"
               onClick={() =>
                 navigate({
+                  search: { accountId: id, upload: true },
                   to: '/statements',
-                  search: { upload: true, accountId: id },
                 })
               }
             >
@@ -328,9 +329,9 @@ export default function AccountDetailPage() {
               <ResponsiveLine
                 data={lineData}
                 theme={cashflowNivoTheme}
-                margin={{ top: 10, right: 20, bottom: 30, left: 60 }}
+                margin={{ bottom: 30, left: 60, right: 20, top: 10 }}
                 xScale={{ type: 'point' }}
-                yScale={{ type: 'linear', min: 0, max: 'auto' }}
+                yScale={{ max: 'auto', min: 0, type: 'linear' }}
                 colors={[CHART_COLORS.income, CHART_COLORS.expense]}
                 enableArea
                 areaOpacity={0.1}
@@ -341,15 +342,15 @@ export default function AccountDetailPage() {
                 useMesh
                 enableGridX={false}
                 axisBottom={{
+                  tickPadding: 8,
                   tickRotation: -45,
                   tickSize: 0,
-                  tickPadding: 8,
                 }}
                 axisLeft={{
-                  tickSize: 0,
-                  tickPadding: 8,
                   format: (v) =>
                     `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
+                  tickPadding: 8,
+                  tickSize: 0,
                 }}
               />
             ) : (

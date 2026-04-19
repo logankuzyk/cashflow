@@ -1,26 +1,27 @@
-import { useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { toast } from 'sonner';
 import { Plus, Wallet, ChevronRight, TrendingUp, TrendingDown } from 'lucide-react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Card, CardContent } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { Input } from '@/components/ui/Input';
-import { Select } from '@/components/ui/Select';
-import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
 import { budgetsApi, type Budget } from '@/api/budgets';
 import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
 import { ApiError } from '@/api/client';
-import { formatCurrency, formatPercent } from '@/lib/format';
+import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { Spinner } from '@/components/ui/Spinner';
 import { cn } from '@/lib/cn';
+import { formatCurrency, formatPercent } from '@/lib/format';
 
 const createBudgetSchema = z.object({
   amount: z.coerce.number().positive('Amount must be positive'),
@@ -34,10 +35,10 @@ type CreateBudgetValues = z.infer<typeof createBudgetSchema>;
 function flattenForSelect(
   nodes: CategoryTreeNode[],
   depth = 0,
-): Array<{ value: string; label: string }> {
-  const result: Array<{ value: string; label: string }> = [];
+): { value: string; label: string }[] {
+  const result: { value: string; label: string }[] = [];
   for (const node of nodes) {
-    result.push({ value: node.id, label: '—'.repeat(depth) + (depth ? ' ' : '') + node.name });
+    result.push({ label: '—'.repeat(depth) + (depth ? ' ' : '') + node.name, value: node.id });
     if (node.children.length > 0) {
       result.push(...flattenForSelect(node.children, depth + 1));
     }
@@ -56,46 +57,46 @@ export default function BudgetsListPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const budgetsQuery = useQuery({
-    queryKey: ['budgets'],
     queryFn: () => budgetsApi.list(),
+    queryKey: ['budgets'],
   });
 
   const categoriesQuery = useQuery({
-    queryKey: ['categories'],
     queryFn: () => categoriesApi.list(),
+    queryKey: ['categories'],
   });
 
   const budgets = budgetsQuery.data?.data ?? [];
   const categories = categoriesQuery.data?.data ?? [];
 
   const form = useForm<CreateBudgetValues>({
-    resolver: zodResolver(createBudgetSchema),
     defaultValues: {
       amount: 0,
       categoryId: '',
       period: 'monthly',
       startDate: new Date().toISOString().split('T')[0],
     },
+    resolver: zodResolver(createBudgetSchema),
   });
 
   const createMutation = useMutation({
     mutationFn: (data: CreateBudgetValues) => budgetsApi.create(data),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to create budget');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       toast.success('Budget created');
       setDialogOpen(false);
       form.reset();
     },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to create budget');
-    },
   });
 
   const categoryOptions = flattenForSelect(categories);
   const periodOptions = [
-    { value: 'monthly', label: 'Monthly' },
-    { value: 'weekly', label: 'Weekly' },
-    { value: 'yearly', label: 'Yearly' },
+    { label: 'Monthly', value: 'monthly' },
+    { label: 'Weekly', value: 'weekly' },
+    { label: 'Yearly', value: 'yearly' },
   ];
 
   return (

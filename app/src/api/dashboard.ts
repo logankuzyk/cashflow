@@ -81,6 +81,18 @@ export type NetWorthPeriod = {
 };
 
 export const dashboardApi = {
+  accountsOverview() {
+    return api.get<{ data: AccountOverview[] }>('/dashboard/accounts-overview');
+  },
+  forecast(params: { currentBalance: number; targetDate?: string }) {
+    return api.get<{ data: Forecast }>('/dashboard/forecast', params as Record<string, string | number>);
+  },
+  monthEndBalances(params?: { dateFrom?: string; dateTo?: string }) {
+    return api.get<{ data: MonthEndBalance[] }>('/dashboard/month-end-balances', params);
+  },
+  netWorth(params?: { dateFrom?: string; dateTo?: string }) {
+    return api.get<{ data: NetWorthPeriod }>('/dashboard/net-worth', params);
+  },
   overview(params?: { dateFrom?: string; dateTo?: string }) {
     return api.get<{ data: DashboardOverview }>('/dashboard/overview', params);
   },
@@ -95,17 +107,5 @@ export const dashboardApi = {
     categoryId?: string;
   }) {
     return api.get<{ data: SpendingOverTime[] }>('/dashboard/spending-over-time', params);
-  },
-  forecast(params: { currentBalance: number; targetDate?: string }) {
-    return api.get<{ data: Forecast }>('/dashboard/forecast', params as Record<string, string | number>);
-  },
-  accountsOverview() {
-    return api.get<{ data: AccountOverview[] }>('/dashboard/accounts-overview');
-  },
-  monthEndBalances(params?: { dateFrom?: string; dateTo?: string }) {
-    return api.get<{ data: MonthEndBalance[] }>('/dashboard/month-end-balances', params);
-  },
-  netWorth(params?: { dateFrom?: string; dateTo?: string }) {
-    return api.get<{ data: NetWorthPeriod }>('/dashboard/net-worth', params);
   },
 };

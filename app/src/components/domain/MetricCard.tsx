@@ -14,7 +14,7 @@ const colorClasses = {
   default: 'text-text-primary',
 };
 
-export function MetricCard({ label, value, valueColor = 'default', onClick }: MetricCardProps) {
+export function MetricCard({ label, onClick, value, valueColor = 'default' }: MetricCardProps) {
   return (
     <Card
       className={cn(

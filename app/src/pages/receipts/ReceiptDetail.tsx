@@ -1,10 +1,6 @@
-import { useState } from 'react';
-import { useParams, useNavigate, Link } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { z } from 'zod';
-import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams, useNavigate, Link } from '@tanstack/react-router';
 import {
   ArrowLeft,
   AlertTriangle,
@@ -14,32 +10,37 @@ import {
   ExternalLink,
   Link2,
 } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { StatusBadge } from '@/components/domain/StatusBadge';
-import { AmountDisplay } from '@/components/domain/AmountDisplay';
-import { Button } from '@/components/ui/Button';
-import { Card, CardContent, CardTitle } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Input';
-import { Spinner } from '@/components/ui/Spinner';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
+import { ApiError } from '@/api/client';
 import {
   receiptsApi,
   type ReceiptDetail,
   type SuggestedTransaction,
 } from '@/api/receipts';
-import { ApiError } from '@/api/client';
-import { formatDate, formatCurrency, formatPercent } from '@/lib/format';
+import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { StatusBadge } from '@/components/domain/StatusBadge';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardTitle } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
+import { Spinner } from '@/components/ui/Spinner';
 import { POLL_INTERVAL_MS } from '@/lib/constants';
+import { formatDate, formatCurrency, formatPercent } from '@/lib/format';
 
 const editSchema = z.object({
-  merchant: z.string().min(1, 'Merchant is required'),
   date: z.string().min(1, 'Date is required'),
+  merchant: z.string().min(1, 'Merchant is required'),
   total: z.coerce.number().min(0, 'Total must be positive'),
 });
 
 type EditFormValues = z.infer<typeof editSchema>;
 
 export default function ReceiptDetailPage() {
-  const { id } = useParams({ strict: false }) as { id: string };
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -49,9 +50,9 @@ export default function ReceiptDetailPage() {
   const [isRejecting, setIsRejecting] = useState(false);
   const [isReprocessing, setIsReprocessing] = useState(false);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['receipts', id],
+  const { data, error, isLoading } = useQuery({
     queryFn: () => receiptsApi.get(id),
+    queryKey: ['receipts', id],
     refetchInterval: (query) => {
       const status = query.state.data?.data?.status;
       if (status === 'draft') return POLL_INTERVAL_MS;
@@ -65,8 +66,8 @@ export default function ReceiptDetailPage() {
     resolver: zodResolver(editSchema),
     values: receipt
       ? {
-          merchant: receipt.merchant ?? '',
           date: receipt.date ?? '',
+          merchant: receipt.merchant ?? '',
           total: receipt.total ?? 0,
         }
       : undefined,
@@ -75,8 +76,8 @@ export default function ReceiptDetailPage() {
   const handleSaveEdit = async (values: EditFormValues) => {
     try {
       await receiptsApi.update(id, {
-        merchant: values.merchant,
         date: values.date,
+        merchant: values.merchant,
         total: values.total,
       });
       toast.success('Receipt updated');
@@ -334,13 +335,13 @@ export default function ReceiptDetailPage() {
 }
 
 function MatchSection({
-  receipt,
   isAccepting,
   isRejecting,
   isRematching,
   onAcceptMatch,
   onRejectMatch,
   onRematch,
+  receipt,
 }: {
   receipt: ReceiptDetail;
   isAccepting: string | null;
@@ -456,9 +457,9 @@ function MatchSection({
 }
 
 function SuggestedTransactionRow({
-  suggestion,
   isAccepting,
   onAccept,
+  suggestion,
 }: {
   suggestion: SuggestedTransaction;
   isAccepting: boolean;

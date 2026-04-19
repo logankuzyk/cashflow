@@ -7,7 +7,7 @@ type ProgressBarProps = {
   colorOverride?: string;
 };
 
-export function ProgressBar({ value, max, className, colorOverride }: ProgressBarProps) {
+export function ProgressBar({ className, colorOverride, max, value }: ProgressBarProps) {
   const pct = Math.min(100, (value / Math.max(max, 1)) * 100);
   const isOver = value > max;
 

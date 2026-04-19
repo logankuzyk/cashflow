@@ -1,16 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { toast } from 'sonner';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Card, CardContent, CardTitle } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { Spinner } from '@/components/ui/Spinner';
-import { useAuth } from '@/hooks/useAuth';
-import { oauthApi } from '@/api/oauth';
-import { GOOGLE_CLIENT_ID } from '@/lib/constants';
 import { Link } from '@tanstack/react-router';
 import { Tags, ExternalLink } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
+
+import { oauthApi } from '@/api/oauth';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardTitle } from '@/components/ui/Card';
+import { Spinner } from '@/components/ui/Spinner';
+import { useAuth } from '@/hooks/useAuth';
+import { GOOGLE_CLIENT_ID } from '@/lib/constants';
 
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 
@@ -41,12 +42,12 @@ function loadGsi(): Promise<typeof google> {
 
 export default function SettingsPage() {
   const queryClient = useQueryClient();
-  const { user, signOut } = useAuth();
+  const { signOut, user } = useAuth();
   const [isConnecting, setIsConnecting] = useState(false);
 
   const { data: oauthStatus, isLoading } = useQuery({
-    queryKey: ['oauth', 'status'],
     queryFn: () => oauthApi.status(),
+    queryKey: ['oauth', 'status'],
   });
 
   const handleConnectDrive = async () => {

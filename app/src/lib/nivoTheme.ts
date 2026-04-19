@@ -1,32 +1,27 @@
 export const cashflowNivoTheme = {
-  background: 'transparent',
-  text: { fill: '#A0A0A0', fontSize: 12, fontFamily: 'Inter' },
   axis: {
-    ticks: { text: { fill: '#A0A0A0' } },
     legend: { text: { fill: '#F5F5F5' } },
+    ticks: { text: { fill: '#A0A0A0' } },
   },
+  background: 'transparent',
+  crosshair: { line: { stroke: '#03D47C', strokeWidth: 1 } },
   grid: { line: { stroke: '#333333', strokeWidth: 1 } },
+  text: { fill: '#A0A0A0', fontFamily: 'Inter', fontSize: 12 },
   tooltip: {
     container: {
       background: '#2E2E2E',
-      color: '#F5F5F5',
-      borderRadius: '8px',
       border: '1px solid #333333',
-      fontSize: '13px',
+      borderRadius: '8px',
+      color: '#F5F5F5',
       fontFamily: 'Inter',
+      fontSize: '13px',
     },
   },
-  crosshair: { line: { stroke: '#03D47C', strokeWidth: 1 } },
 };
 
 export const CHART_COLORS = {
-  income: '#03D47C',
-  expense: '#FF6B6B',
   accent: '#03D47C',
   accentMuted: 'rgba(3, 212, 124, 0.3)',
-  danger: '#FF6B6B',
-  dangerMuted: 'rgba(255, 107, 107, 0.3)',
-  warning: '#FFB347',
   categories: [
     '#03D47C',
     '#4ECDC4',
@@ -37,4 +32,9 @@ export const CHART_COLORS = {
     '#FF6B6B',
     '#FFB347',
   ],
+  danger: '#FF6B6B',
+  dangerMuted: 'rgba(255, 107, 107, 0.3)',
+  expense: '#FF6B6B',
+  income: '#03D47C',
+  warning: '#FFB347',
 };

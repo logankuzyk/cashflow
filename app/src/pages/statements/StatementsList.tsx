@@ -1,34 +1,35 @@
-import { useState, useCallback, useRef } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { Upload, FileText, ChevronDown, AlertTriangle } from 'lucide-react';
-import { z } from 'zod';
-import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { StatusBadge } from '@/components/domain/StatusBadge';
-import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
-import { Select } from '@/components/ui/Select';
-import { Input } from '@/components/ui/Input';
-import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { statementsApi } from '@/api/statements';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Upload, FileText, ChevronDown, AlertTriangle } from 'lucide-react';
+import { useState, useCallback, useRef } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
 import { accountsApi, type AccountListItem } from '@/api/accounts';
 import { ApiError } from '@/api/client';
+import { statementsApi } from '@/api/statements';
+import { StatusBadge } from '@/components/domain/StatusBadge';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { Spinner } from '@/components/ui/Spinner';
 import { usePaginated } from '@/hooks/usePaginated';
-import { formatDate, formatCompactDate } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { PAGINATION_DEFAULT_LIMIT, POLL_INTERVAL_MS } from '@/lib/constants';
 import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
+import { formatDate, formatCompactDate } from '@/lib/format';
 
 const STATUS_OPTIONS = [
-  { value: '', label: 'All Statuses' },
-  { value: 'pending', label: 'Pending' },
-  { value: 'processing', label: 'Processing' },
-  { value: 'processed', label: 'Processed' },
-  { value: 'error', label: 'Error' },
+  { label: 'All Statuses', value: '' },
+  { label: 'Pending', value: 'pending' },
+  { label: 'Processing', value: 'processing' },
+  { label: 'Processed', value: 'processed' },
+  { label: 'Error', value: 'error' },
 ];
 
 const ACCEPTED_FILE_TYPES = '.pdf,.csv,.jpg,.jpeg,.png';
@@ -47,13 +48,7 @@ function truncateFileName(name: string, maxLen = 32): string {
 
 export default function StatementsListPage() {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as {
-    accountId?: string;
-    status?: string;
-    dateFrom?: string;
-    dateTo?: string;
-    upload?: boolean;
-  };
+  const search = useSearch({ strict: false });
   const queryClient = useQueryClient();
 
   const [isUploadOpen, setIsUploadOpen] = useState(search.upload ?? false);
@@ -62,38 +57,38 @@ export default function StatementsListPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const form = useForm<UploadFormValues>({
-    resolver: zodResolver(uploadSchema),
     defaultValues: { accountId: '' },
+    resolver: zodResolver(uploadSchema),
   });
 
   const accountsQuery = useQuery({
-    queryKey: ['accounts', 'list'],
     queryFn: () => accountsApi.list({ limit: 200 }),
+    queryKey: ['accounts', 'list'],
   });
 
   const accounts: AccountListItem[] = accountsQuery.data?.data ?? [];
 
   const accountOptions = accounts.map((a) => ({
-    value: a.id,
     label: `${a.name} (${a.institution})`,
+    value: a.id,
   }));
 
   const {
     data,
-    isLoading,
-    isFetchingNextPage,
-    hasNextPage,
     fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
   } = usePaginated(
-    ['statements', 'list', { accountId: search.accountId, status: search.status, dateFrom: search.dateFrom, dateTo: search.dateTo }],
+    ['statements', 'list', { accountId: search.accountId, dateFrom: search.dateFrom, dateTo: search.dateTo, status: search.status }],
     (cursor) =>
       statementsApi.list({
-        limit: PAGINATION_DEFAULT_LIMIT,
-        cursor,
         accountId: search.accountId,
-        status: search.status,
+        cursor,
         dateFrom: search.dateFrom,
         dateTo: search.dateTo,
+        limit: PAGINATION_DEFAULT_LIMIT,
+        status: search.status,
       }),
     {
       refetchInterval: (query) => {
@@ -116,9 +111,9 @@ export default function StatementsListPage() {
   const updateSearch = useCallback(
     (patch: Record<string, string | undefined>) => {
       navigate({
-        to: '/statements',
-        search: { ...search, ...patch },
         replace: true,
+        search: { ...search, ...patch },
+        to: '/statements',
       });
     },
     [navigate, search],
@@ -135,8 +130,8 @@ export default function StatementsListPage() {
       const base64 = await readFileAsBase64(selectedFile);
       const result = await statementsApi.upload({
         accountId: values.accountId,
-        fileName: selectedFile.name,
         fileContent: base64,
+        fileName: selectedFile.name,
       });
 
       toast.success('Statement uploaded successfully');
@@ -145,7 +140,7 @@ export default function StatementsListPage() {
       setIsUploadOpen(false);
       setSelectedFile(null);
       form.reset();
-      navigate({ to: '/statements/$id', params: { id: result.data.id } });
+      navigate({ params: { id: result.data.id }, to: '/statements/$id' });
     } catch (err) {
       if (err instanceof ApiError) {
         toast.error(err.message);
@@ -172,7 +167,7 @@ export default function StatementsListPage() {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3 mb-6">
         <Select
-          options={[{ value: '', label: 'All Accounts' }, ...accountOptions]}
+          options={[{ label: 'All Accounts', value: '' }, ...accountOptions]}
           value={search.accountId ?? ''}
           onChange={(e) => updateSearch({ accountId: e.target.value || undefined })}
           className="w-48"
@@ -217,7 +212,7 @@ export default function StatementsListPage() {
             <Card
               key={s.id}
               className="flex items-center justify-between gap-4 cursor-pointer hover:bg-bg-elevated transition-colors"
-              onClick={() => navigate({ to: '/statements/$id', params: { id: s.id } })}
+              onClick={() => navigate({ params: { id: s.id }, to: '/statements/$id' })}
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <FileText size={18} className="text-text-secondary shrink-0" />

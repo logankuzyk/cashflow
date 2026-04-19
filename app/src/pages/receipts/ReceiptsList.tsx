@@ -1,28 +1,29 @@
-import { useState, useCallback, useRef } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Upload, Receipt, ChevronDown, Image } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { useState, useCallback, useRef } from 'react';
+import { toast } from 'sonner';
+
+import { ApiError } from '@/api/client';
+import { receiptsApi } from '@/api/receipts';
 import { StatusBadge } from '@/components/domain/StatusBadge';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Select } from '@/components/ui/Select';
-import { Input } from '@/components/ui/Input';
-import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { receiptsApi } from '@/api/receipts';
-import { ApiError } from '@/api/client';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { Spinner } from '@/components/ui/Spinner';
 import { usePaginated } from '@/hooks/usePaginated';
-import { formatDate, formatCurrency, formatPercent } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { PAGINATION_DEFAULT_LIMIT } from '@/lib/constants';
+import { formatDate, formatCurrency, formatPercent } from '@/lib/format';
 
 const STATUS_OPTIONS = [
-  { value: '', label: 'All Statuses' },
-  { value: 'draft', label: 'Draft' },
-  { value: 'matched', label: 'Matched' },
-  { value: 'unmatched', label: 'Unmatched' },
+  { label: 'All Statuses', value: '' },
+  { label: 'Draft', value: 'draft' },
+  { label: 'Matched', value: 'matched' },
+  { label: 'Unmatched', value: 'unmatched' },
 ];
 
 const ACCEPTED_FILE_TYPES = '.jpg,.jpeg,.png,.pdf';
@@ -35,12 +36,7 @@ function fileIcon(fileName: string) {
 
 export default function ReceiptsListPage() {
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as {
-    status?: string;
-    dateFrom?: string;
-    dateTo?: string;
-    upload?: boolean;
-  };
+  const search = useSearch({ strict: false });
   const queryClient = useQueryClient();
 
   const [isUploadOpen, setIsUploadOpen] = useState(search.upload ?? false);
@@ -50,19 +46,19 @@ export default function ReceiptsListPage() {
 
   const {
     data,
-    isLoading,
-    isFetchingNextPage,
-    hasNextPage,
     fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
   } = usePaginated(
-    ['receipts', 'list', { status: search.status, dateFrom: search.dateFrom, dateTo: search.dateTo }],
+    ['receipts', 'list', { dateFrom: search.dateFrom, dateTo: search.dateTo, status: search.status }],
     (cursor) =>
       receiptsApi.list({
-        limit: PAGINATION_DEFAULT_LIMIT,
         cursor,
-        status: search.status,
         dateFrom: search.dateFrom,
         dateTo: search.dateTo,
+        limit: PAGINATION_DEFAULT_LIMIT,
+        status: search.status,
       }),
   );
 
@@ -71,9 +67,9 @@ export default function ReceiptsListPage() {
   const updateSearch = useCallback(
     (patch: Record<string, string | undefined>) => {
       navigate({
-        to: '/receipts',
-        search: { ...search, ...patch },
         replace: true,
+        search: { ...search, ...patch },
+        to: '/receipts',
       });
     },
     [navigate, search],
@@ -89,16 +85,16 @@ export default function ReceiptsListPage() {
     try {
       const base64 = await readFileAsBase64(selectedFile);
       const result = await receiptsApi.upload({
+        fileContent: base64,
         fileName: selectedFile.name,
         mimeType: selectedFile.type,
-        fileContent: base64,
       });
 
       toast.success('Receipt uploaded successfully');
       queryClient.invalidateQueries({ queryKey: ['receipts'] });
       setIsUploadOpen(false);
       setSelectedFile(null);
-      navigate({ to: '/receipts/$id', params: { id: result.data.id } });
+      navigate({ params: { id: result.data.id }, to: '/receipts/$id' });
     } catch (err) {
       if (err instanceof ApiError) {
         toast.error(err.message);
@@ -164,7 +160,7 @@ export default function ReceiptsListPage() {
             <Card
               key={r.id}
               className="flex items-center justify-between gap-4 cursor-pointer hover:bg-bg-elevated transition-colors"
-              onClick={() => navigate({ to: '/receipts/$id', params: { id: r.id } })}
+              onClick={() => navigate({ params: { id: r.id }, to: '/receipts/$id' })}
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 {fileIcon(r.fileName)}

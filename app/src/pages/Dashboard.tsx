@@ -1,24 +1,25 @@
-import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
 import { ResponsiveBar } from '@nivo/bar';
 import { ResponsiveLine } from '@nivo/line';
 import { ResponsivePie } from '@nivo/pie';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { AlertTriangle, TrendingUp } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { useState, useMemo } from 'react';
+
+import { budgetsApi } from '@/api/budgets';
+import { dashboardApi } from '@/api/dashboard';
+import { AmountDisplay } from '@/components/domain/AmountDisplay';
 import { MetricCard } from '@/components/domain/MetricCard';
-import { Card, CardContent, CardTitle } from '@/components/ui/Card';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Spinner } from '@/components/ui/Spinner';
+import { Card, CardContent, CardTitle } from '@/components/ui/Card';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { MetricCardSkeleton } from '@/components/ui/Skeleton';
-import { AmountDisplay } from '@/components/domain/AmountDisplay';
-import { dashboardApi } from '@/api/dashboard';
-import { budgetsApi } from '@/api/budgets';
+import { Spinner } from '@/components/ui/Spinner';
+import { cn } from '@/lib/cn';
 import { formatCurrency } from '@/lib/format';
 import { cashflowNivoTheme, CHART_COLORS } from '@/lib/nivoTheme';
-import { cn } from '@/lib/cn';
 
 function getMonthRange(offset = 0) {
   const now = new Date();
@@ -42,38 +43,38 @@ export default function DashboardPage() {
   );
 
   const overviewQuery = useQuery({
-    queryKey: ['dashboard', 'overview', { dateFrom, dateTo }],
     queryFn: () => dashboardApi.overview({ dateFrom, dateTo }),
+    queryKey: ['dashboard', 'overview', { dateFrom, dateTo }],
   });
 
   const spendingOverTimeQuery = useQuery({
-    queryKey: ['dashboard', 'spending-over-time', { dateFrom, dateTo, bucket }],
-    queryFn: () => dashboardApi.spendingOverTime({ dateFrom, dateTo, bucket }),
+    queryFn: () => dashboardApi.spendingOverTime({ bucket, dateFrom, dateTo }),
+    queryKey: ['dashboard', 'spending-over-time', { bucket, dateFrom, dateTo }],
   });
 
   const categoryQuery = useQuery({
-    queryKey: ['dashboard', 'spending-by-category', { dateFrom, dateTo }],
     queryFn: () => dashboardApi.spendingByCategory({ dateFrom, dateTo }),
+    queryKey: ['dashboard', 'spending-by-category', { dateFrom, dateTo }],
   });
 
   const accountsQuery = useQuery({
-    queryKey: ['dashboard', 'accounts-overview'],
     queryFn: () => dashboardApi.accountsOverview(),
+    queryKey: ['dashboard', 'accounts-overview'],
   });
 
   const budgetReportQuery = useQuery({
-    queryKey: ['budgets', 'report'],
     queryFn: () => budgetsApi.report(),
+    queryKey: ['budgets', 'report'],
   });
 
   const monthEndBalancesQuery = useQuery({
-    queryKey: ['dashboard', 'month-end-balances', { dateFrom, dateTo }],
     queryFn: () => dashboardApi.monthEndBalances({ dateFrom, dateTo }),
+    queryKey: ['dashboard', 'month-end-balances', { dateFrom, dateTo }],
   });
 
   const netWorthQuery = useQuery({
-    queryKey: ['dashboard', 'net-worth', { dateFrom, dateTo }],
     queryFn: () => dashboardApi.netWorth({ dateFrom, dateTo }),
+    queryKey: ['dashboard', 'net-worth', { dateFrom, dateTo }],
   });
 
   const overview = overviewQuery.data?.data;
@@ -120,13 +121,13 @@ export default function DashboardPage() {
       )
       .slice(0, 8);
     return sorted.map((c, i) => ({
-      id: c.categoryName || 'Uncategorized',
-      label: c.categoryName || 'Uncategorized',
-      value: Math.abs(c.totalExpenses) + Math.abs(c.totalIncome),
+      categoryId: c.categoryId,
       color: c.categoryId === 'uncategorized'
         ? CHART_COLORS.warning
         : CHART_COLORS.categories[i % CHART_COLORS.categories.length],
-      categoryId: c.categoryId,
+      id: c.categoryName || 'Uncategorized',
+      label: c.categoryName || 'Uncategorized',
+      value: Math.abs(c.totalExpenses) + Math.abs(c.totalIncome),
     }));
   }, [categoryData]);
 
@@ -199,7 +200,7 @@ export default function DashboardPage() {
             <Badge
               variant="warning"
               className="cursor-pointer"
-              onClick={() => navigate({ to: '/transactions', search: { status: 'draft' } })}
+              onClick={() => navigate({ search: { status: 'draft' }, to: '/transactions' })}
             >
               <AlertTriangle size={12} className="mr-1" />
               {overview.draftTransactionCount} transactions need review
@@ -209,7 +210,7 @@ export default function DashboardPage() {
             <Badge
               variant="danger"
               className="cursor-pointer"
-              onClick={() => navigate({ to: '/receipts', search: { status: 'unmatched' } })}
+              onClick={() => navigate({ search: { status: 'unmatched' }, to: '/receipts' })}
             >
               {overview.unmatchedReceiptCount} receipts unmatched
             </Badge>
@@ -354,20 +355,20 @@ export default function DashboardPage() {
                     theme={cashflowNivoTheme}
                     indexBy="groupLabel"
                     keys={['income', 'expenses']}
-                    margin={{ top: 10, right: 12, bottom: 28, left: 52 }}
+                    margin={{ bottom: 28, left: 52, right: 12, top: 10 }}
                     padding={0.35}
                     groupMode="stacked"
                     colors={[CHART_COLORS.income, CHART_COLORS.expense]}
                     axisBottom={{
+                      tickPadding: 6,
                       tickRotation: -45,
                       tickSize: 0,
-                      tickPadding: 6,
                     }}
                     axisLeft={{
-                      tickSize: 0,
-                      tickPadding: 8,
                       format: (v) =>
                         `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
+                      tickPadding: 8,
+                      tickSize: 0,
                     }}
                     enableGridX={false}
                     labelSkipWidth={20}
@@ -384,9 +385,9 @@ export default function DashboardPage() {
                   <ResponsiveLine
                     data={balanceLineData}
                     theme={cashflowNivoTheme}
-                    margin={{ top: 8, right: 12, bottom: 24, left: 52 }}
+                    margin={{ bottom: 24, left: 52, right: 12, top: 8 }}
                     xScale={{ type: 'point' }}
-                    yScale={{ type: 'linear', max: 'auto', min: 'auto' }}
+                    yScale={{ max: 'auto', min: 'auto', type: 'linear' }}
                     colors={['#9CA3AF']}
                     pointSize={4}
                     pointBorderWidth={1}
@@ -394,15 +395,15 @@ export default function DashboardPage() {
                     useMesh={true}
                     enableGridX={false}
                     axisBottom={{
+                      tickPadding: 4,
                       tickRotation: -45,
                       tickSize: 0,
-                      tickPadding: 4,
                     }}
                     axisLeft={{
-                      tickSize: 0,
-                      tickPadding: 8,
                       format: (v) =>
                         `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
+                      tickPadding: 8,
+                      tickSize: 0,
                     }}
                   />
                 </div>
@@ -439,7 +440,7 @@ export default function DashboardPage() {
                 <ResponsivePie
                   data={pieData}
                   theme={cashflowNivoTheme}
-                  margin={{ top: 10, right: 80, bottom: 10, left: 80 }}
+                  margin={{ bottom: 10, left: 80, right: 80, top: 10 }}
                   innerRadius={0.6}
                   padAngle={1}
                   cornerRadius={4}
@@ -455,8 +456,8 @@ export default function DashboardPage() {
                     const d = node.data as { categoryId?: string };
                     if (d.categoryId && d.categoryId !== 'uncategorized') {
                       navigate({
-                        to: '/transactions',
                         search: { categoryId: d.categoryId },
+                        to: '/transactions',
                       });
                     }
                   }}
@@ -483,7 +484,7 @@ export default function DashboardPage() {
                   <div
                     key={a.accountId}
                     className="flex items-center justify-between py-2 cursor-pointer hover:bg-bg-elevated -mx-2 px-2 rounded-lg transition-colors"
-                    onClick={() => navigate({ to: '/accounts/$id', params: { id: a.accountId } })}
+                    onClick={() => navigate({ params: { id: a.accountId }, to: '/accounts/$id' })}
                   >
                     <span className="text-sm font-medium">{a.accountName}</span>
                     <div className="text-right">

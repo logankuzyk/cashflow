@@ -1,7 +1,5 @@
-import { useState } from 'react';
-import { useParams, useNavigate } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
+import { useParams, useNavigate } from '@tanstack/react-router';
 import {
   FileText,
   ExternalLink,
@@ -11,38 +9,45 @@ import {
   Clock,
   CheckCircle2,
   Ban,
+  Trash2,
 } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { useState } from 'react';
+import { toast } from 'sonner';
+
+import { ApiError } from '@/api/client';
+import { statementsApi, type StatementDetail } from '@/api/statements';
 import { StatusBadge } from '@/components/domain/StatusBadge';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardTitle } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
-import { statementsApi, type StatementDetail } from '@/api/statements';
-import { ApiError } from '@/api/client';
-import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { POLL_INTERVAL_MS } from '@/lib/constants';
 import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 const STATUS_ICON: Record<string, typeof CheckCircle2> = {
-  pending: Clock,
-  processing: RefreshCw,
-  processed: CheckCircle2,
   error: AlertTriangle,
+  pending: Clock,
+  processed: CheckCircle2,
+  processing: RefreshCw,
 };
 
 export default function StatementDetailPage() {
-  const { id } = useParams({ strict: false }) as { id: string };
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [isReprocessing, setIsReprocessing] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [showReprocessConfirm, setShowReprocessConfirm] = useState(false);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteAlsoTransactions, setDeleteAlsoTransactions] = useState(true);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['statements', id],
+  const { data, error, isLoading } = useQuery({
     queryFn: () => statementsApi.get(id),
+    queryKey: ['statements', id],
     refetchInterval: (query) => {
       const status = query.state.data?.data?.status;
       if (status === 'pending' || status === 'processing') return POLL_INTERVAL_MS;
@@ -69,6 +74,31 @@ export default function StatementDetailPage() {
       }
     } finally {
       setIsReprocessing(false);
+    }
+  };
+
+  const handleDeleteStatement = async () => {
+    setShowDeleteConfirm(false);
+    setIsDeleting(true);
+    try {
+      await statementsApi.remove(id, { deleteTransactions: deleteAlsoTransactions });
+      toast.success(
+        deleteAlsoTransactions
+          ? 'Statement and imported transactions removed'
+          : 'Statement removed; transactions kept',
+      );
+      queryClient.invalidateQueries({ queryKey: ['statements'] });
+      queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      invalidateDashboardAndBudgets(queryClient);
+      navigate({ to: '/statements' });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        toast.error(err.message);
+      } else {
+        toast.error('Failed to delete statement');
+      }
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -135,7 +165,7 @@ export default function StatementDetailPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => window.open(statement.driveFileUrl!, '_blank')}
+                onClick={() => window.open(statement.driveFileUrl, '_blank')}
               >
                 <ExternalLink size={16} />
                 View in Drive
@@ -160,6 +190,19 @@ export default function StatementDetailPage() {
             >
               {isReprocessing ? <Spinner size="sm" /> : <RefreshCw size={16} />}
               Reprocess
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-danger border-danger/40 hover:bg-danger/10"
+              onClick={() => {
+                setDeleteAlsoTransactions(statement.transactionCount > 0);
+                setShowDeleteConfirm(true);
+              }}
+              disabled={isDeleting || isProcessing}
+            >
+              {isDeleting ? <Spinner size="sm" /> : <Trash2 size={16} />}
+              Delete
             </Button>
           </div>
         }
@@ -310,6 +353,53 @@ export default function StatementDetailPage() {
                 onClick={handleCancelProcessing}
               >
                 Stop processing
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-black/60"
+            onClick={() => setShowDeleteConfirm(false)}
+          />
+          <div className="relative bg-bg-card border border-border rounded-2xl w-full max-w-md p-6 z-10">
+            <h2 className="text-lg font-semibold text-text-primary mb-2">Delete statement?</h2>
+            <p className="text-sm text-text-secondary mb-4">
+              This removes the statement record from Cashflow. The file stays in Google Drive unless
+              you delete it there manually.
+            </p>
+            {statement.transactionCount > 0 && (
+              <label className="flex items-start gap-2 text-sm text-text-primary mb-4 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-1 rounded border-border"
+                  checked={deleteAlsoTransactions}
+                  onChange={(e) => setDeleteAlsoTransactions(e.target.checked)}
+                />
+                <span>
+                  Also delete {statement.transactionCount} transaction
+                  {statement.transactionCount === 1 ? '' : 's'} imported from this statement
+                  (line items and receipt matches to those transactions are cleared).
+                </span>
+              </label>
+            )}
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                className="flex-1"
+                onClick={() => setShowDeleteConfirm(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                className="flex-1"
+                onClick={handleDeleteStatement}
+              >
+                Delete
               </Button>
             </div>
           </div>

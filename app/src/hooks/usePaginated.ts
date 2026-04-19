@@ -19,11 +19,11 @@ export function usePaginated<T>(
   },
 ) {
   return useInfiniteQuery({
-    queryKey,
-    queryFn: ({ pageParam }) => fetcher(pageParam as string | undefined),
+    enabled: options?.enabled,
     getNextPageParam: (lastPage: PaginatedResponse<T>) => lastPage.meta.nextCursor ?? undefined,
     initialPageParam: undefined as string | undefined,
-    enabled: options?.enabled,
+    queryFn: ({ pageParam }) => fetcher(pageParam),
+    queryKey,
     refetchInterval: options?.refetchInterval as
       | number
       | false

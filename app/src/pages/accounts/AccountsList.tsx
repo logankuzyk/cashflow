@@ -1,24 +1,25 @@
-import { useState } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, Link } from '@tanstack/react-router';
-import { useForm, Controller } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { toast } from 'sonner';
 import { Plus, X, Building2 } from 'lucide-react';
+import { useState } from 'react';
+import { useForm, Controller } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
+import { accountsApi, type CreateAccountRequest } from '@/api/accounts';
+import { ApiError } from '@/api/client';
+import { StatusBadge } from '@/components/domain/StatusBadge';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { StatusBadge } from '@/components/domain/StatusBadge';
-import { accountsApi, type CreateAccountRequest } from '@/api/accounts';
-import { ApiError } from '@/api/client';
-import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { formatDate } from '@/lib/format';
 
 const createAccountSchema = z.object({
   currency: z.string().min(1, 'Currency is required'),
@@ -35,10 +36,10 @@ const createAccountSchema = z.object({
 type CreateAccountFormData = z.infer<typeof createAccountSchema>;
 
 const typeOptions = [
-  { value: 'checking', label: 'Checking' },
-  { value: 'savings', label: 'Savings' },
-  { value: 'credit_card', label: 'Credit Card' },
-  { value: 'investment', label: 'Investment' },
+  { label: 'Checking', value: 'checking' },
+  { label: 'Savings', value: 'savings' },
+  { label: 'Credit Card', value: 'credit_card' },
+  { label: 'Investment', value: 'investment' },
 ];
 
 export default function AccountsListPage() {
@@ -47,20 +48,14 @@ export default function AccountsListPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
   const accountsQuery = useQuery({
-    queryKey: ['accounts'],
     queryFn: () => accountsApi.list(),
+    queryKey: ['accounts'],
   });
 
   const accounts = accountsQuery.data?.data ?? [];
 
   const createMutation = useMutation({
     mutationFn: (data: CreateAccountRequest) => accountsApi.create(data),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      toast.success('Account created');
-      setIsCreateOpen(false);
-      navigate({ to: '/accounts/$id', params: { id: result.data.id } });
-    },
     onError: (error) => {
       if (error instanceof ApiError) {
         toast.error(error.message);
@@ -68,16 +63,21 @@ export default function AccountsListPage() {
         toast.error('Failed to create account');
       }
     },
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+      toast.success('Account created');
+      setIsCreateOpen(false);
+      navigate({ params: { id: result.data.id }, to: '/accounts/$id' });
+    },
   });
 
   const {
-    register,
-    handleSubmit,
     control,
-    reset,
     formState: { errors },
+    handleSubmit,
+    register,
+    reset,
   } = useForm<CreateAccountFormData>({
-    resolver: zodResolver(createAccountSchema),
     defaultValues: {
       currency: 'CAD',
       expenseSign: 'negative',
@@ -85,6 +85,7 @@ export default function AccountsListPage() {
       name: '',
       type: undefined,
     },
+    resolver: zodResolver(createAccountSchema),
   });
 
   const onSubmit = (data: CreateAccountFormData) => {

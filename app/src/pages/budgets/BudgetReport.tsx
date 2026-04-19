@@ -1,7 +1,6 @@
-import { useMemo } from 'react';
+import { ResponsiveBar } from '@nivo/bar';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ResponsiveBar } from '@nivo/bar';
 import {
   TrendingUp,
   TrendingDown,
@@ -9,16 +8,18 @@ import {
   ChevronRight,
   BarChart3,
 } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Card, CardContent, CardTitle } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
-import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { useMemo } from 'react';
+
 import { budgetsApi } from '@/api/budgets';
+import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Card, CardContent, CardTitle } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Spinner } from '@/components/ui/Spinner';
+import { cn } from '@/lib/cn';
 import { formatCurrency, formatPercent } from '@/lib/format';
 import { cashflowNivoTheme, CHART_COLORS } from '@/lib/nivoTheme';
-import { cn } from '@/lib/cn';
 
 const periodLabels: Record<string, string> = {
   monthly: 'Monthly',
@@ -28,8 +29,8 @@ const periodLabels: Record<string, string> = {
 
 export default function BudgetReportPage() {
   const reportQuery = useQuery({
-    queryKey: ['budgets', 'report'],
     queryFn: () => budgetsApi.report(),
+    queryKey: ['budgets', 'report'],
   });
 
   const report = reportQuery.data?.data;
@@ -37,9 +38,9 @@ export default function BudgetReportPage() {
   const barData = useMemo(() => {
     if (!report) return [];
     return report.budgets.map((b) => ({
-      category: b.categoryName,
-      budgeted: b.amount,
       actual: b.currentSpend,
+      budgeted: b.amount,
+      category: b.categoryName,
     }));
   }, [report]);
 
@@ -61,7 +62,7 @@ export default function BudgetReportPage() {
     );
   }
 
-  const { totals, budgets, unbudgetedSpend } = report;
+  const { budgets, totals, unbudgetedSpend } = report;
 
   return (
     <div>
@@ -116,36 +117,36 @@ export default function BudgetReportPage() {
                 indexBy="category"
                 groupMode="grouped"
                 theme={cashflowNivoTheme}
-                margin={{ top: 10, right: 20, bottom: 50, left: 60 }}
+                margin={{ bottom: 50, left: 60, right: 20, top: 10 }}
                 padding={0.3}
                 colors={[CHART_COLORS.accentMuted, CHART_COLORS.accent]}
                 borderRadius={4}
                 enableGridX={false}
                 axisBottom={{
-                  tickSize: 0,
                   tickPadding: 8,
                   tickRotation: -45,
+                  tickSize: 0,
                 }}
                 axisLeft={{
-                  tickSize: 0,
-                  tickPadding: 8,
                   format: (v) =>
                     `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
+                  tickPadding: 8,
+                  tickSize: 0,
                 }}
                 labelSkipWidth={32}
                 labelSkipHeight={16}
                 labelTextColor="#1A1A1A"
                 legends={[
                   {
-                    dataFrom: 'keys',
                     anchor: 'top-right',
+                    dataFrom: 'keys',
                     direction: 'row',
-                    translateY: -5,
-                    itemWidth: 80,
                     itemHeight: 20,
                     itemTextColor: '#A0A0A0',
-                    symbolSize: 10,
+                    itemWidth: 80,
                     symbolShape: 'circle',
+                    symbolSize: 10,
+                    translateY: -5,
                   },
                 ]}
               />

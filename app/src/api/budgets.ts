@@ -22,11 +22,11 @@ export type Budget = {
 };
 
 export type BudgetDetail = Budget & {
-  spendingHistory: Array<{
+  spendingHistory: {
     start: string;
     end: string;
     spend: number;
-  }>;
+  }[];
 };
 
 export type BudgetReport = {
@@ -70,39 +70,39 @@ export type CreateBudgetPlannedItemRequest = {
 export type UpdateBudgetPlannedItemRequest = Partial<CreateBudgetPlannedItemRequest>;
 
 export const budgetsApi = {
-  list() {
-    return api.get<{ data: Budget[] }>('/budgets');
-  },
-  get(id: string) {
-    return api.get<{ data: BudgetDetail }>(`/budgets/${id}`);
-  },
-  report() {
-    return api.get<{ data: BudgetReport }>('/budgets/report');
-  },
   create(data: CreateBudgetRequest) {
     return api.post<{ data: Budget }>('/budgets', data);
   },
-  update(id: string, data: UpdateBudgetRequest) {
-    return api.patch<{ data: Budget }>(`/budgets/${id}`, data);
+  createPlannedItem(budgetId: string, data: CreateBudgetPlannedItemRequest) {
+    return api.post<{ data: BudgetPlannedItem }>(`/budgets/${budgetId}/planned-items`, data);
   },
   delete(id: string) {
     return api.delete<{ data: { deleted: boolean } }>(`/budgets/${id}`);
   },
+  deletePlannedItem(budgetId: string, itemId: string) {
+    return api.delete<{ data: { deleted: boolean } }>(
+      `/budgets/${budgetId}/planned-items/${itemId}`,
+    );
+  },
+  get(id: string) {
+    return api.get<{ data: BudgetDetail }>(`/budgets/${id}`);
+  },
+  list() {
+    return api.get<{ data: Budget[] }>('/budgets');
+  },
   listPlannedItems(budgetId: string) {
     return api.get<{ data: BudgetPlannedItem[] }>(`/budgets/${budgetId}/planned-items`);
   },
-  createPlannedItem(budgetId: string, data: CreateBudgetPlannedItemRequest) {
-    return api.post<{ data: BudgetPlannedItem }>(`/budgets/${budgetId}/planned-items`, data);
+  report() {
+    return api.get<{ data: BudgetReport }>('/budgets/report');
+  },
+  update(id: string, data: UpdateBudgetRequest) {
+    return api.patch<{ data: Budget }>(`/budgets/${id}`, data);
   },
   updatePlannedItem(budgetId: string, itemId: string, data: UpdateBudgetPlannedItemRequest) {
     return api.patch<{ data: BudgetPlannedItem }>(
       `/budgets/${budgetId}/planned-items/${itemId}`,
       data,
-    );
-  },
-  deletePlannedItem(budgetId: string, itemId: string) {
-    return api.delete<{ data: { deleted: boolean } }>(
-      `/budgets/${budgetId}/planned-items/${itemId}`,
     );
   },
 };

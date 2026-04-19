@@ -1,11 +1,13 @@
-import { type ReactNode, useCallback } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { Sidebar } from './Sidebar';
+import { type ReactNode, useCallback } from 'react';
+
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
+import { OfflineBanner } from '@/components/ui/OfflineBanner';
+import { useOAuthStatus } from '@/hooks/useOAuthStatus';
+
 import { BottomBar } from './BottomBar';
 import { OAuthBanner } from './OAuthBanner';
-import { OfflineBanner } from '@/components/ui/OfflineBanner';
-import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
-import { useOAuthStatus } from '@/hooks/useOAuthStatus';
+import { Sidebar } from './Sidebar';
 
 type AppShellProps = {
   children: ReactNode;
@@ -18,9 +20,9 @@ export function AppShell({ children }: AppShellProps) {
   const handleUpload = useCallback(
     (type: 'statement' | 'receipt') => {
       if (type === 'statement') {
-        navigate({ to: '/statements', search: { upload: true } });
+        navigate({ search: { upload: true }, to: '/statements' });
       } else {
-        navigate({ to: '/receipts', search: { upload: true } });
+        navigate({ search: { upload: true }, to: '/receipts' });
       }
     },
     [navigate],

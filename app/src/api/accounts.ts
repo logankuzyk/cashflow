@@ -23,13 +23,13 @@ export type AccountListItem = Account & {
 export type AccountDetail = Account & {
   driveFolderUrl?: string;
   driveWatch?: { active: boolean; expiresAt: string | null };
-  recentStatements: Array<{
+  recentStatements: {
     id: string;
     fileName: string;
     status: string;
     transactionCount: number;
     createdAt: string;
-  }>;
+  }[];
 };
 
 type PaginatedResponse<T> = {
@@ -57,25 +57,25 @@ export type DriveFile = {
 };
 
 export const accountsApi = {
-  list(params?: { limit?: number; cursor?: string }) {
-    return api.get<PaginatedResponse<AccountListItem>>('/accounts', params);
+  create(data: CreateAccountRequest) {
+    return api.post<{ data: Account }>('/accounts', data);
+  },
+  delete(id: string) {
+    return api.delete<{ data: { deleted: boolean; driveFolderUrl: string } }>(`/accounts/${id}`);
   },
   get(id: string) {
     return api.get<{ data: AccountDetail }>(`/accounts/${id}`);
   },
-  create(data: CreateAccountRequest) {
-    return api.post<{ data: Account }>('/accounts', data);
-  },
-  update(id: string, data: UpdateAccountRequest) {
-    return api.patch<{ data: Account }>(`/accounts/${id}`, data);
-  },
-  delete(id: string) {
-    return api.delete<{ data: { deleted: boolean; driveFolderUrl: string } }>(`/accounts/${id}`);
+  list(params?: { limit?: number; cursor?: string }) {
+    return api.get<PaginatedResponse<AccountListItem>>('/accounts', params);
   },
   listFiles(id: string) {
     return api.get<{ data: DriveFile[] }>(`/accounts/${id}/files`);
   },
   refreshWatch(id: string) {
     return api.post<{ data: unknown }>(`/accounts/${id}/refresh-watch`);
+  },
+  update(id: string, data: UpdateAccountRequest) {
+    return api.patch<{ data: Account }>(`/accounts/${id}`, data);
   },
 };

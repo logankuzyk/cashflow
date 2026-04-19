@@ -26,19 +26,19 @@ export type CategoryDetail = {
 };
 
 export const categoriesApi = {
-  list() {
-    return api.get<{ data: CategoryTreeNode[] }>('/categories');
+  create(data: { name: string; parentId?: string | null }) {
+    return api.post<{ data: Category }>('/categories', data);
+  },
+  delete(id: string) {
+    return api.delete<{ data: { deleted: boolean } }>(`/categories/${id}`);
   },
   get(id: string) {
     return api.get<{ data: CategoryDetail }>(`/categories/${id}`);
   },
-  create(data: { name: string; parentId?: string | null }) {
-    return api.post<{ data: Category }>('/categories', data);
+  list() {
+    return api.get<{ data: CategoryTreeNode[] }>('/categories');
   },
   update(id: string, data: { name?: string; parentId?: string | null }) {
     return api.patch<{ data: Category }>(`/categories/${id}`, data);
-  },
-  delete(id: string) {
-    return api.delete<{ data: { deleted: boolean } }>(`/categories/${id}`);
   },
 };

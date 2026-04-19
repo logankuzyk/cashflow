@@ -1,13 +1,14 @@
 import { Link, useMatchRoute } from '@tanstack/react-router';
 import { LayoutDashboard, ArrowLeftRight, Plus, PieChart, Settings } from 'lucide-react';
 import { useState } from 'react';
+
 import { cn } from '@/lib/cn';
 
 const tabs = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/budgets', label: 'Budgets', icon: PieChart },
-  { to: '/settings', label: 'Settings', icon: Settings },
+  { icon: LayoutDashboard, label: 'Dashboard', to: '/' },
+  { icon: ArrowLeftRight, label: 'Transactions', to: '/transactions' },
+  { icon: PieChart, label: 'Budgets', to: '/budgets' },
+  { icon: Settings, label: 'Settings', to: '/settings' },
 ] as const;
 
 type BottomBarProps = {
@@ -46,10 +47,10 @@ export function BottomBar({ onUpload }: BottomBarProps) {
 
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-bg-card border-t border-border safe-area-bottom">
         <div className="flex items-center justify-around h-16 relative">
-          {tabs.slice(0, 2).map(({ to, label, icon: Icon }) => {
+          {tabs.slice(0, 2).map(({ icon: Icon, label, to }) => {
             const isActive = to === '/'
-              ? matchRoute({ to, fuzzy: false })
-              : matchRoute({ to, fuzzy: true });
+              ? matchRoute({ fuzzy: false, to })
+              : matchRoute({ fuzzy: true, to });
             return (
               <Link
                 key={to}
@@ -72,8 +73,8 @@ export function BottomBar({ onUpload }: BottomBarProps) {
             <Plus size={24} />
           </button>
 
-          {tabs.slice(2).map(({ to, label, icon: Icon }) => {
-            const isActive = matchRoute({ to, fuzzy: true });
+          {tabs.slice(2).map(({ icon: Icon, label, to }) => {
+            const isActive = matchRoute({ fuzzy: true, to });
             return (
               <Link
                 key={to}

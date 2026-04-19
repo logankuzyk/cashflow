@@ -1,6 +1,7 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Check } from 'lucide-react';
+import { useState } from 'react';
+
 import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
 import { cn } from '@/lib/cn';
 
@@ -11,11 +12,11 @@ type CategoryPickerProps = {
 };
 
 function CategoryNode({
-  node,
   depth,
-  selectedId,
-  onSelect,
   excludeId,
+  node,
+  onSelect,
+  selectedId,
 }: {
   node: CategoryTreeNode;
   depth: number;
@@ -74,10 +75,10 @@ function CategoryNode({
   );
 }
 
-export function CategoryPicker({ value, onChange, excludeId }: CategoryPickerProps) {
+export function CategoryPicker({ excludeId, onChange, value }: CategoryPickerProps) {
   const { data } = useQuery({
-    queryKey: ['categories'],
     queryFn: () => categoriesApi.list(),
+    queryKey: ['categories'],
   });
 
   const categories = data?.data ?? [];

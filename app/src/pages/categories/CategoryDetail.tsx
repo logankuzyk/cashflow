@@ -1,6 +1,7 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, Link } from '@tanstack/react-router';
-import { toast } from 'sonner';
 import {
   ChevronRight,
   Pencil,
@@ -9,20 +10,20 @@ import {
   FolderOpen,
   ArrowUpRight,
 } from 'lucide-react';
-import * as Dialog from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
+import { toast } from 'sonner';
 import { z } from 'zod';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Card, CardContent, CardTitle } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
-import { Input } from '@/components/ui/Input';
-import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/ui/EmptyState';
+
 import { categoriesApi } from '@/api/categories';
 import { ApiError } from '@/api/client';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardTitle } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Input } from '@/components/ui/Input';
+import { Spinner } from '@/components/ui/Spinner';
 import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 
 const editSchema = z.object({
@@ -32,16 +33,16 @@ const editSchema = z.object({
 type EditFormValues = z.infer<typeof editSchema>;
 
 export default function CategoryDetailPage() {
-  const { id } = useParams({ strict: false }) as { id: string };
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const detailQuery = useQuery({
-    queryKey: ['categories', id],
-    queryFn: () => categoriesApi.get(id),
     enabled: !!id,
+    queryFn: () => categoriesApi.get(id),
+    queryKey: ['categories', id],
   });
 
   const detail = detailQuery.data?.data;
@@ -56,27 +57,27 @@ export default function CategoryDetailPage() {
 
   const updateMutation = useMutation({
     mutationFn: (data: EditFormValues) => categoriesApi.update(id, data),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to update category');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       invalidateDashboardAndBudgets(queryClient);
       toast.success('Category updated');
       setEditOpen(false);
     },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to update category');
-    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: () => categoriesApi.delete(id),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to delete category');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       invalidateDashboardAndBudgets(queryClient);
       toast.success('Category deleted');
       navigate({ to: '/categories' });
-    },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to delete category');
     },
   });
 

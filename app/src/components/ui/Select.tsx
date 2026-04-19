@@ -1,9 +1,10 @@
 import { forwardRef, type SelectHTMLAttributes } from 'react';
+
 import { cn } from '@/lib/cn';
 
 type SelectProps = SelectHTMLAttributes<HTMLSelectElement> & {
   error?: string;
-  options: Array<{ value: string; label: string }>;
+  options: { value: string; label: string }[];
   placeholder?: string;
 };
 

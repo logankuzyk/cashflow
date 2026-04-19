@@ -1,14 +1,10 @@
-import { useState, useCallback } from 'react';
-import { useParams, Link } from '@tanstack/react-router';
+import { zodResolver } from '@hookform/resolvers/zod';
 import {
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { toast } from 'sonner';
+import { useParams, Link } from '@tanstack/react-router';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -22,23 +18,28 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Badge } from '@/components/ui/Badge';
-import { Button } from '@/components/ui/Button';
-import { Card, CardContent, CardTitle } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Input';
-import { Select } from '@/components/ui/Select';
-import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { AmountDisplay } from '@/components/domain/AmountDisplay';
-import { StatusBadge } from '@/components/domain/StatusBadge';
+import { useState, useCallback } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
+import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
+import { itemsApi, type CreateItemRequest } from '@/api/items';
 import {
   transactionsApi,
   type TransactionDetail,
   type TransactionStatus,
 } from '@/api/transactions';
-import { itemsApi, type CreateItemRequest } from '@/api/items';
-import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
+import { AmountDisplay } from '@/components/domain/AmountDisplay';
+import { StatusBadge } from '@/components/domain/StatusBadge';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardTitle } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Input } from '@/components/ui/Input';
+import { Select } from '@/components/ui/Select';
+import { Spinner } from '@/components/ui/Spinner';
 import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 import { formatCurrency, formatDate } from '@/lib/format';
 
@@ -47,9 +48,9 @@ import { formatCurrency, formatDate } from '@/lib/format';
 function flattenCategories(
   nodes: CategoryTreeNode[],
   depth = 0,
-): Array<{ value: string; label: string }> {
+): { value: string; label: string }[] {
   return nodes.flatMap((node) => [
-    { value: node.id, label: '\u2003'.repeat(depth) + node.name },
+    { label: '\u2003'.repeat(depth) + node.name, value: node.id },
     ...flattenCategories(node.children, depth + 1),
   ]);
 }
@@ -72,13 +73,13 @@ export default function TransactionDetailPage() {
 
   // Core data
   const detailQuery = useQuery({
-    queryKey: ['transactions', id],
     queryFn: () => transactionsApi.get(id),
+    queryKey: ['transactions', id],
   });
 
   const categoriesQuery = useQuery({
-    queryKey: ['categories', 'list'],
     queryFn: () => categoriesApi.list(),
+    queryKey: ['categories', 'list'],
   });
 
   const tx = detailQuery.data?.data;
@@ -88,6 +89,12 @@ export default function TransactionDetailPage() {
   const updateMutation = useMutation({
     mutationFn: (data: Parameters<typeof transactionsApi.update>[1]) =>
       transactionsApi.update(id, data),
+    onError: (_err, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(['transactions', id], context.previous);
+      }
+      toast.error('Failed to update transaction');
+    },
     onMutate: async (data) => {
       await queryClient.cancelQueries({ queryKey: ['transactions', id] });
       const previous = queryClient.getQueryData<{ data: TransactionDetail }>([
@@ -103,19 +110,13 @@ export default function TransactionDetailPage() {
       );
       return { previous };
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(['transactions', id], context.previous);
-      }
-      toast.error('Failed to update transaction');
-    },
-    onSuccess: () => {
-      toast.success('Transaction updated');
-    },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
       queryClient.invalidateQueries({ queryKey: ['transactions', 'list'] });
       invalidateDashboardAndBudgets(queryClient);
+    },
+    onSuccess: () => {
+      toast.success('Transaction updated');
     },
   });
 
@@ -154,8 +155,8 @@ export default function TransactionDetailPage() {
   const [showBulkCatItems, setShowBulkCatItems] = useState(false);
 
   const addItemForm = useForm<AddItemFormValues>({
+    defaultValues: { amount: undefined, categoryId: '', description: '', quantity: undefined, unitPrice: undefined },
     resolver: zodResolver(addItemSchema),
-    defaultValues: { description: '', amount: undefined, quantity: undefined, unitPrice: undefined, categoryId: '' },
   });
 
   const editItemForm = useForm<AddItemFormValues>({
@@ -164,6 +165,7 @@ export default function TransactionDetailPage() {
 
   const addItemMutation = useMutation({
     mutationFn: (items: CreateItemRequest[]) => itemsApi.create(id, items),
+    onError: () => toast.error('Failed to add item'),
     onSuccess: () => {
       toast.success('Item added');
       addItemForm.reset();
@@ -171,41 +173,40 @@ export default function TransactionDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
       invalidateDashboardAndBudgets(queryClient);
     },
-    onError: () => toast.error('Failed to add item'),
   });
 
   const updateItemMutation = useMutation({
-    mutationFn: ({ itemId, data }: { itemId: string; data: Partial<CreateItemRequest> }) =>
+    mutationFn: ({ data, itemId }: { itemId: string; data: Partial<CreateItemRequest> }) =>
       itemsApi.update(id, itemId, data),
+    onError: () => toast.error('Failed to update item'),
     onSuccess: () => {
       toast.success('Item updated');
       setEditingItemId(null);
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
       invalidateDashboardAndBudgets(queryClient);
     },
-    onError: () => toast.error('Failed to update item'),
   });
 
   const deleteItemMutation = useMutation({
     mutationFn: (itemId: string) => itemsApi.delete(id, itemId),
+    onError: () => toast.error('Failed to delete item'),
     onSuccess: () => {
       toast.success('Item deleted');
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
       invalidateDashboardAndBudgets(queryClient);
     },
-    onError: () => toast.error('Failed to delete item'),
   });
 
   const bulkCategorizeItemsMutation = useMutation({
     mutationFn: ({ categoryId, itemIds }: { categoryId: string; itemIds: string[] }) =>
       itemsApi.bulkCategorize(id, categoryId, itemIds),
+    onError: () => toast.error('Failed to categorize items'),
     onSuccess: (result) => {
       toast.success(`Categorized ${result.data.updated.length} item(s)`);
       setShowBulkCatItems(false);
       queryClient.invalidateQueries({ queryKey: ['transactions', id] });
       invalidateDashboardAndBudgets(queryClient);
     },
-    onError: () => toast.error('Failed to categorize items'),
   });
 
   const onAddItemSubmit = useCallback(
@@ -227,7 +228,6 @@ export default function TransactionDetailPage() {
     (values: AddItemFormValues) => {
       if (!editingItemId) return;
       updateItemMutation.mutate({
-        itemId: editingItemId,
         data: {
           amount: values.amount,
           categoryId: values.categoryId || undefined,
@@ -235,6 +235,7 @@ export default function TransactionDetailPage() {
           quantity: values.quantity ?? null,
           unitPrice: values.unitPrice ?? null,
         },
+        itemId: editingItemId,
       });
     },
     [editingItemId, updateItemMutation],
@@ -610,9 +611,9 @@ export default function TransactionDetailPage() {
                       onClick={() => {
                         setEditingItemId(item.id);
                         editItemForm.reset({
-                          description: item.description,
                           amount: item.amount,
                           categoryId: item.categoryId ?? '',
+                          description: item.description,
                           quantity: item.quantity ?? undefined,
                           unitPrice: item.unitPrice ?? undefined,
                         });

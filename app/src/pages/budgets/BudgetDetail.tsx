@@ -1,12 +1,9 @@
-import { useState, useMemo } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { ResponsiveBar } from '@nivo/bar';
+import { ResponsiveRadialBar } from '@nivo/radial-bar';
+import * as Dialog from '@radix-ui/react-dialog';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { toast } from 'sonner';
-import { ResponsiveRadialBar } from '@nivo/radial-bar';
-import { ResponsiveBar } from '@nivo/bar';
 import {
   Pencil,
   Plus,
@@ -16,21 +13,25 @@ import {
   TrendingDown,
   Wallet,
 } from 'lucide-react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { useState, useMemo } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
+import { budgetsApi, type BudgetPlannedItem } from '@/api/budgets';
+import { ApiError } from '@/api/client';
+import { AmountDisplay } from '@/components/domain/AmountDisplay';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Card, CardContent, CardTitle } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card, CardContent, CardTitle } from '@/components/ui/Card';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { AmountDisplay } from '@/components/domain/AmountDisplay';
-import { budgetsApi, type BudgetPlannedItem } from '@/api/budgets';
-import { ApiError } from '@/api/client';
+import { cn } from '@/lib/cn';
 import { formatCurrency, formatPercent, formatCompactDate } from '@/lib/format';
 import { cashflowNivoTheme, CHART_COLORS } from '@/lib/nivoTheme';
-import { cn } from '@/lib/cn';
 
 const editBudgetSchema = z.object({
   amount: z.coerce.number().positive('Amount must be positive'),
@@ -41,9 +42,9 @@ const editBudgetSchema = z.object({
 type EditBudgetValues = z.infer<typeof editBudgetSchema>;
 
 const plannedItemSchema = z.object({
-  label: z.string().min(1, 'Label is required'),
   amount: z.coerce.number().positive('Amount must be positive'),
   dueDay: z.string().optional(),
+  label: z.string().min(1, 'Label is required'),
 });
 
 type PlannedItemFormValues = z.infer<typeof plannedItemSchema>;
@@ -78,7 +79,7 @@ const periodLabels: Record<string, string> = {
 };
 
 export default function BudgetDetailPage() {
-  const { id } = useParams({ strict: false }) as { id: string };
+  const { id } = useParams({ strict: false });
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [editOpen, setEditOpen] = useState(false);
@@ -88,17 +89,17 @@ export default function BudgetDetailPage() {
   const [plannedDeleteItem, setPlannedDeleteItem] = useState<BudgetPlannedItem | null>(null);
 
   const budgetQuery = useQuery({
-    queryKey: ['budgets', id],
-    queryFn: () => budgetsApi.get(id),
     enabled: !!id,
+    queryFn: () => budgetsApi.get(id),
+    queryKey: ['budgets', id],
   });
 
   const budget = budgetQuery.data?.data;
 
   const plannedItemsQuery = useQuery({
-    queryKey: ['budgets', id, 'planned-items'],
-    queryFn: () => budgetsApi.listPlannedItems(id),
     enabled: !!id,
+    queryFn: () => budgetsApi.listPlannedItems(id),
+    queryKey: ['budgets', id, 'planned-items'],
   });
 
   const plannedItems = plannedItemsQuery.data?.data ?? [];
@@ -112,19 +113,19 @@ export default function BudgetDetailPage() {
 
   const updateMutation = useMutation({
     mutationFn: (data: EditBudgetValues) => budgetsApi.update(id, data),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to update budget');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       toast.success('Budget updated');
       setEditOpen(false);
     },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to update budget');
-    },
   });
 
   const plannedForm = useForm<PlannedItemFormValues>({
+    defaultValues: { amount: 0, dueDay: '', label: '' },
     resolver: zodResolver(plannedItemSchema),
-    defaultValues: { label: '', amount: 0, dueDay: '' },
   });
 
   const plannedEditForm = useForm<PlannedItemFormValues>({
@@ -140,14 +141,14 @@ export default function BudgetDetailPage() {
         label: values.label,
       });
     },
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to add planned item');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets', id, 'planned-items'] });
       toast.success('Planned item added');
       setPlannedAddOpen(false);
-      plannedForm.reset({ label: '', amount: 0, dueDay: '' });
-    },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to add planned item');
+      plannedForm.reset({ amount: 0, dueDay: '', label: '' });
     },
   });
 
@@ -166,37 +167,37 @@ export default function BudgetDetailPage() {
         label: values.label,
       });
     },
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to update planned item');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets', id, 'planned-items'] });
       toast.success('Planned item updated');
       setPlannedEditItem(null);
     },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to update planned item');
-    },
   });
 
   const deletePlannedMutation = useMutation({
     mutationFn: (itemId: string) => budgetsApi.deletePlannedItem(id, itemId),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to remove planned item');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets', id, 'planned-items'] });
       toast.success('Planned item removed');
       setPlannedDeleteItem(null);
     },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to remove planned item');
-    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: () => budgetsApi.delete(id),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to delete budget');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['budgets'] });
       toast.success('Budget deleted');
       navigate({ to: '/budgets' });
-    },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to delete budget');
     },
   });
 
@@ -204,8 +205,8 @@ export default function BudgetDetailPage() {
     if (!budget) return [];
     return [
       {
-        id: 'Spent',
         data: [{ x: 'usage', y: Math.min(budget.percentUsed, 100) }],
+        id: 'Spent',
       },
     ];
   }, [budget]);
@@ -213,16 +214,16 @@ export default function BudgetDetailPage() {
   const historyData = useMemo(() => {
     if (!budget?.spendingHistory) return [];
     return budget.spendingHistory.slice(-6).map((h) => ({
+      budget: budget.amount,
       period: `${formatCompactDate(h.start)}`,
       spend: h.spend,
-      budget: budget.amount,
     }));
   }, [budget]);
 
   const periodOptions = [
-    { value: 'monthly', label: 'Monthly' },
-    { value: 'weekly', label: 'Weekly' },
-    { value: 'yearly', label: 'Yearly' },
+    { label: 'Monthly', value: 'monthly' },
+    { label: 'Weekly', value: 'weekly' },
+    { label: 'Yearly', value: 'yearly' },
   ];
 
   if (budgetQuery.isLoading) {
@@ -464,21 +465,21 @@ export default function BudgetDetailPage() {
                 keys={['spend']}
                 indexBy="period"
                 theme={cashflowNivoTheme}
-                margin={{ top: 20, right: 20, bottom: 40, left: 60 }}
+                margin={{ bottom: 40, left: 60, right: 20, top: 20 }}
                 padding={0.4}
                 colors={[CHART_COLORS.accent]}
                 borderRadius={4}
                 enableGridX={false}
                 axisBottom={{
-                  tickSize: 0,
                   tickPadding: 8,
                   tickRotation: -45,
+                  tickSize: 0,
                 }}
                 axisLeft={{
-                  tickSize: 0,
-                  tickPadding: 8,
                   format: (v) =>
                     `$${Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : v}`,
+                  tickPadding: 8,
+                  tickSize: 0,
                 }}
                 labelSkipWidth={32}
                 labelSkipHeight={16}
@@ -486,18 +487,18 @@ export default function BudgetDetailPage() {
                 markers={[
                   {
                     axis: 'y',
-                    value: budget.amount,
-                    lineStyle: {
-                      stroke: CHART_COLORS.danger,
-                      strokeWidth: 2,
-                      strokeDasharray: '6 4',
-                    },
                     legend: 'Budget',
                     legendPosition: 'top-right',
+                    lineStyle: {
+                      stroke: CHART_COLORS.danger,
+                      strokeDasharray: '6 4',
+                      strokeWidth: 2,
+                    },
                     textStyle: {
                       fill: CHART_COLORS.danger,
                       fontSize: 12,
                     },
+                    value: budget.amount,
                   },
                 ]}
               />

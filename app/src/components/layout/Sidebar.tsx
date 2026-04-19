@@ -9,16 +9,17 @@ import {
   Tags,
   Settings,
 } from 'lucide-react';
+
 import { cn } from '@/lib/cn';
 
 const navItems = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/accounts', label: 'Accounts', icon: Building2 },
-  { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/budgets', label: 'Budgets', icon: PieChart },
-  { to: '/receipts', label: 'Receipts', icon: Receipt },
-  { to: '/statements', label: 'Statements', icon: FileText },
-  { to: '/categories', label: 'Categories', icon: Tags },
+  { icon: LayoutDashboard, label: 'Dashboard', to: '/' },
+  { icon: Building2, label: 'Accounts', to: '/accounts' },
+  { icon: ArrowLeftRight, label: 'Transactions', to: '/transactions' },
+  { icon: PieChart, label: 'Budgets', to: '/budgets' },
+  { icon: Receipt, label: 'Receipts', to: '/receipts' },
+  { icon: FileText, label: 'Statements', to: '/statements' },
+  { icon: Tags, label: 'Categories', to: '/categories' },
 ] as const;
 
 export function Sidebar() {
@@ -31,10 +32,10 @@ export function Sidebar() {
       </div>
 
       <nav className="flex-1 py-3 px-3 space-y-1 overflow-y-auto">
-        {navItems.map(({ to, label, icon: Icon }) => {
+        {navItems.map(({ icon: Icon, label, to }) => {
           const isActive = to === '/'
-            ? matchRoute({ to, fuzzy: false })
-            : matchRoute({ to, fuzzy: true });
+            ? matchRoute({ fuzzy: false, to })
+            : matchRoute({ fuzzy: true, to });
           return (
             <Link
               key={to}

@@ -1,21 +1,23 @@
-import { useState } from 'react';
-import { RouterProvider } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { RouterProvider } from '@tanstack/react-router';
+import { useState } from 'react';
 import { Toaster } from 'sonner';
-import { router } from './router';
+
+import { Spinner } from '@/components/ui/Spinner';
 import { AuthContext, useAuthProvider } from '@/hooks/useAuth';
 import { OAuthContext, type OAuthState } from '@/hooks/useOAuthStatus';
-import { Spinner } from '@/components/ui/Spinner';
+
+import { router } from './router';
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      retry: 3,
-      refetchOnWindowFocus: false,
-    },
     mutations: {
       retry: 1,
+    },
+    queries: {
+      refetchOnWindowFocus: false,
+      retry: 3,
+      staleTime: 30_000,
     },
   },
 });
@@ -46,9 +48,9 @@ export default function App() {
                 toastOptions={{
                   style: {
                     background: '#2E2E2E',
-                    color: '#F5F5F5',
                     border: '1px solid #333333',
                     borderRadius: '12px',
+                    color: '#F5F5F5',
                     fontFamily: 'Inter, system-ui, sans-serif',
                   },
                 }}

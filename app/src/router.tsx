@@ -1,9 +1,10 @@
 import { createRouter, createRoute, createRootRoute, Outlet, redirect } from '@tanstack/react-router';
+import React, { lazy } from 'react';
 import { z } from 'zod';
-import { auth } from '@/lib/firebase';
+
 import { AppShell } from '@/components/layout/AppShell';
 import { Spinner } from '@/components/ui/Spinner';
-import { lazy } from 'react';
+import { auth } from '@/lib/firebase';
 
 const LoginPage = lazy(() => import('@/pages/Login'));
 const DashboardPage = lazy(() => import('@/pages/Dashboard'));
@@ -34,25 +35,22 @@ function SuspenseWrapper({ children }: { children: React.ReactNode }) {
   return <React.Suspense fallback={<LoadingFallback />}>{children}</React.Suspense>;
 }
 
-import React from 'react';
 
 const rootRoute = createRootRoute({
   component: () => <Outlet />,
 });
 
 const loginRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/login',
   component: () => (
     <SuspenseWrapper>
       <LoginPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => rootRoute,
+  path: '/login',
 });
 
 const authenticatedRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  id: 'authenticated',
   beforeLoad: () => {
     if (!auth.currentUser) {
       throw redirect({ to: '/login' });
@@ -63,36 +61,38 @@ const authenticatedRoute = createRoute({
       <Outlet />
     </AppShell>
   ),
+  getParentRoute: () => rootRoute,
+  id: 'authenticated',
 });
 
 const indexRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/',
   component: () => (
     <SuspenseWrapper>
       <DashboardPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/',
 });
 
 const accountsIndexRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/accounts',
   component: () => (
     <SuspenseWrapper>
       <AccountsListPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/accounts',
 });
 
 const accountDetailRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/accounts/$id',
   component: () => (
     <SuspenseWrapper>
       <AccountDetailPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/accounts/$id',
 });
 
 const transactionSearchSchema = z.object({
@@ -108,141 +108,141 @@ const transactionSearchSchema = z.object({
 });
 
 const transactionsIndexRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/transactions',
-  validateSearch: transactionSearchSchema,
   component: () => (
     <SuspenseWrapper>
       <TransactionsListPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/transactions',
+  validateSearch: transactionSearchSchema,
 });
 
 const transactionDetailRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/transactions/$id',
   component: () => (
     <SuspenseWrapper>
       <TransactionDetailPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/transactions/$id',
 });
 
 const budgetsIndexRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/budgets',
   component: () => (
     <SuspenseWrapper>
       <BudgetsListPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/budgets',
 });
 
 const budgetDetailRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/budgets/$id',
   component: () => (
     <SuspenseWrapper>
       <BudgetDetailPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/budgets/$id',
 });
 
 const budgetReportRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/budgets/report',
   component: () => (
     <SuspenseWrapper>
       <BudgetReportPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/budgets/report',
 });
 
 const categoriesIndexRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/categories',
   component: () => (
     <SuspenseWrapper>
       <CategoriesPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/categories',
 });
 
 const categoryDetailRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/categories/$id',
   component: () => (
     <SuspenseWrapper>
       <CategoryDetailPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/categories/$id',
 });
 
 const statementsSearchSchema = z.object({
   accountId: z.string().optional(),
-  status: z.string().optional(),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
+  status: z.string().optional(),
   upload: z.coerce.boolean().optional(),
 });
 
 const statementsIndexRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/statements',
-  validateSearch: statementsSearchSchema,
   component: () => (
     <SuspenseWrapper>
       <StatementsListPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/statements',
+  validateSearch: statementsSearchSchema,
 });
 
 const statementDetailRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/statements/$id',
   component: () => (
     <SuspenseWrapper>
       <StatementDetailPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/statements/$id',
 });
 
 const receiptsSearchSchema = z.object({
-  status: z.string().optional(),
   dateFrom: z.string().optional(),
   dateTo: z.string().optional(),
+  status: z.string().optional(),
   upload: z.coerce.boolean().optional(),
 });
 
 const receiptsIndexRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/receipts',
-  validateSearch: receiptsSearchSchema,
   component: () => (
     <SuspenseWrapper>
       <ReceiptsListPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/receipts',
+  validateSearch: receiptsSearchSchema,
 });
 
 const receiptDetailRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/receipts/$id',
   component: () => (
     <SuspenseWrapper>
       <ReceiptDetailPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/receipts/$id',
 });
 
 const settingsRoute = createRoute({
-  getParentRoute: () => authenticatedRoute,
-  path: '/settings',
   component: () => (
     <SuspenseWrapper>
       <SettingsPage />
     </SuspenseWrapper>
   ),
+  getParentRoute: () => authenticatedRoute,
+  path: '/settings',
 });
 
 const routeTree = rootRoute.addChildren([
@@ -269,7 +269,7 @@ const routeTree = rootRoute.addChildren([
 export const router = createRouter({ routeTree });
 
 declare module '@tanstack/react-router' {
-  interface Register {
+  type Register = {
     router: typeof router;
   }
 }

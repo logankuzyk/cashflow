@@ -7,10 +7,10 @@ export type OAuthStatus = {
 };
 
 export const oauthApi = {
-  storeToken(authorizationCode: string) {
-    return api.post<{ data: unknown }>('/oauth/store-token', { authorizationCode });
-  },
   status() {
     return api.get<{ data: OAuthStatus }>('/oauth/status');
+  },
+  storeToken(authorizationCode: string) {
+    return api.post<{ data: unknown }>('/oauth/store-token', { authorizationCode });
   },
 };

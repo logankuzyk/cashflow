@@ -3,7 +3,7 @@ const formatterCache = new Map<string, Intl.NumberFormat>();
 function getCurrencyFormatter(currency: string): Intl.NumberFormat {
   let formatter = formatterCache.get(currency);
   if (!formatter) {
-    formatter = new Intl.NumberFormat('en-CA', { style: 'currency', currency });
+    formatter = new Intl.NumberFormat('en-CA', { currency, style: 'currency' });
     formatterCache.set(currency, formatter);
   }
   return formatter;
@@ -14,22 +14,22 @@ export function formatCurrency(amount: number, currency = 'CAD'): string {
 }
 
 const dateFormatter = new Intl.DateTimeFormat('en-CA', {
-  year: 'numeric',
-  month: 'short',
   day: 'numeric',
+  month: 'short',
+  year: 'numeric',
 });
 
 const dateTimeFormatter = new Intl.DateTimeFormat('en-CA', {
-  year: 'numeric',
-  month: 'short',
   day: 'numeric',
   hour: 'numeric',
   minute: '2-digit',
+  month: 'short',
+  year: 'numeric',
 });
 
 const compactDateFormatter = new Intl.DateTimeFormat('en-CA', {
-  month: 'short',
   day: 'numeric',
+  month: 'short',
 });
 
 export function formatDate(date: Date | string): string {

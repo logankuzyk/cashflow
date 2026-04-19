@@ -47,33 +47,33 @@ type PaginatedResponse<T> = {
 };
 
 export const receiptsApi = {
-  list(params?: { limit?: number; cursor?: string; dateFrom?: string; dateTo?: string; status?: string }) {
-    return api.get<PaginatedResponse<Receipt>>('/receipts', params);
-  },
-  get(id: string) {
-    return api.get<{ data: ReceiptDetail }>(`/receipts/${id}`);
-  },
-  upload(data: { fileName: string; mimeType: string; fileContent: string }) {
-    return api.post<{ data: Receipt }>('/receipts/upload', data);
-  },
-  update(id: string, data: { merchant?: string; date?: string; total?: number; matchedTransactionId?: string | null }) {
-    return api.patch<{ data: Receipt }>(`/receipts/${id}`, data);
-  },
   acceptMatch(id: string, transactionId: string) {
     return api.post<{ data: { receipt: Receipt; transaction: unknown; items: unknown[] } }>(
       `/receipts/${id}/accept-match`,
       { transactionId },
     );
   },
+  get(id: string) {
+    return api.get<{ data: ReceiptDetail }>(`/receipts/${id}`);
+  },
+  list(params?: { limit?: number; cursor?: string; dateFrom?: string; dateTo?: string; status?: string }) {
+    return api.get<PaginatedResponse<Receipt>>('/receipts', params);
+  },
   rejectMatch(id: string) {
     return api.post<{ data: Receipt }>(`/receipts/${id}/reject-match`);
+  },
+  rematch(id: string) {
+    return api.post<{ data: { transactionId: string; confidence: number }[] }>(
+      `/receipts/${id}/rematch`,
+    );
   },
   reprocess(id: string) {
     return api.post<{ data: ReceiptDetail }>(`/receipts/${id}/reprocess`);
   },
-  rematch(id: string) {
-    return api.post<{ data: Array<{ transactionId: string; confidence: number }> }>(
-      `/receipts/${id}/rematch`,
-    );
+  update(id: string, data: { merchant?: string; date?: string; total?: number; matchedTransactionId?: string | null }) {
+    return api.patch<{ data: Receipt }>(`/receipts/${id}`, data);
+  },
+  upload(data: { fileName: string; mimeType: string; fileContent: string }) {
+    return api.post<{ data: Receipt }>('/receipts/upload', data);
   },
 };

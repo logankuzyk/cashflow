@@ -1,10 +1,8 @@
-import { useState, useCallback } from 'react';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as Dialog from '@radix-ui/react-dialog';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
-import { toast } from 'sonner';
 import {
   ChevronRight,
   ChevronDown,
@@ -14,19 +12,22 @@ import {
   Trash2,
   FolderTree,
 } from 'lucide-react';
-import * as Dialog from '@radix-ui/react-dialog';
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { useState, useCallback } from 'react';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { z } from 'zod';
+
+import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
+import { ApiError } from '@/api/client';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
-import { Badge } from '@/components/ui/Badge';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { categoriesApi, type CategoryTreeNode } from '@/api/categories';
-import { ApiError } from '@/api/client';
-import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 import { cn } from '@/lib/cn';
+import { invalidateDashboardAndBudgets } from '@/lib/dashboardQueries';
 
 const categoryFormSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
@@ -38,10 +39,10 @@ type CategoryFormValues = z.infer<typeof categoryFormSchema>;
 function flattenCategories(
   nodes: CategoryTreeNode[],
   depth = 0,
-): Array<{ value: string; label: string }> {
-  const result: Array<{ value: string; label: string }> = [];
+): { value: string; label: string }[] {
+  const result: { value: string; label: string }[] = [];
   for (const node of nodes) {
-    result.push({ value: node.id, label: '—'.repeat(depth) + (depth ? ' ' : '') + node.name });
+    result.push({ label: '—'.repeat(depth) + (depth ? ' ' : '') + node.name, value: node.id });
     if (node.children.length > 0) {
       result.push(...flattenCategories(node.children, depth + 1));
     }
@@ -60,13 +61,13 @@ type CategoryTreeNodeProps = {
 };
 
 function CategoryTreeNodeRow({
-  node,
   depth,
   expandedIds,
-  onToggle,
-  onEdit,
+  node,
   onAddChild,
   onDelete,
+  onEdit,
+  onToggle,
 }: CategoryTreeNodeProps) {
   const navigate = useNavigate();
   const isExpanded = expandedIds.has(node.id);
@@ -81,7 +82,7 @@ function CategoryTreeNodeRow({
         {depth > 0 && (
           <div
             className="absolute left-0 border-l border-border"
-            style={{ left: `${(depth - 1) * 24 + 22}px`, height: '100%' }}
+            style={{ height: '100%', left: `${(depth - 1) * 24 + 22}px` }}
           />
         )}
 
@@ -100,7 +101,7 @@ function CategoryTreeNodeRow({
         </button>
 
         <button
-          onClick={() => navigate({ to: '/categories/$id', params: { id: node.id } })}
+          onClick={() => navigate({ params: { id: node.id }, to: '/categories/$id' })}
           className="flex-1 flex items-center gap-2 text-left min-w-0"
         >
           <span className="text-sm font-medium text-text-primary truncate">{node.name}</span>
@@ -179,55 +180,55 @@ export default function CategoriesPage() {
   const [deleteTarget, setDeleteTarget] = useState<CategoryTreeNode | null>(null);
 
   const categoriesQuery = useQuery({
-    queryKey: ['categories'],
     queryFn: () => categoriesApi.list(),
+    queryKey: ['categories'],
   });
 
   const categories = categoriesQuery.data?.data ?? [];
 
   const form = useForm<CategoryFormValues>({
-    resolver: zodResolver(categoryFormSchema),
     defaultValues: { name: '', parentId: null },
+    resolver: zodResolver(categoryFormSchema),
   });
 
   const createMutation = useMutation({
     mutationFn: (data: CategoryFormValues) =>
       categoriesApi.create({ name: data.name, parentId: data.parentId }),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to create category');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       invalidateDashboardAndBudgets(queryClient);
       toast.success('Category created');
       closeDialog();
     },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to create category');
-    },
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: CategoryFormValues }) =>
+    mutationFn: ({ data, id }: { id: string; data: CategoryFormValues }) =>
       categoriesApi.update(id, { name: data.name, parentId: data.parentId }),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to update category');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       invalidateDashboardAndBudgets(queryClient);
       toast.success('Category updated');
       closeDialog();
     },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to update category');
-    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => categoriesApi.delete(id),
+    onError: (error: Error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Failed to delete category');
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['categories'] });
       invalidateDashboardAndBudgets(queryClient);
       toast.success('Category deleted');
       setDeleteTarget(null);
-    },
-    onError: (error: Error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Failed to delete category');
     },
   });
 
@@ -260,7 +261,7 @@ export default function CategoriesPage() {
 
   function onSubmit(values: CategoryFormValues) {
     if (editingCategory) {
-      updateMutation.mutate({ id: editingCategory.id, data: values });
+      updateMutation.mutate({ data: values, id: editingCategory.id });
     } else {
       createMutation.mutate(values);
     }

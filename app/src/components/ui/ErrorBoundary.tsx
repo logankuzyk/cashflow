@@ -1,6 +1,7 @@
-import { Component, type ReactNode, type ErrorInfo } from 'react';
-import { Button } from './Button';
 import { AlertTriangle } from 'lucide-react';
+import { Component, type ReactNode, type ErrorInfo } from 'react';
+
+import { Button } from './Button';
 
 type ErrorBoundaryProps = {
   children: ReactNode;
@@ -16,11 +17,11 @@ type ErrorBoundaryState = {
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { error: null, hasError: false };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, error };
+    return { error, hasError: true };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -28,7 +29,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   handleRetry = () => {
-    this.setState({ hasError: false, error: null });
+    this.setState({ error: null, hasError: false });
   };
 
   render() {

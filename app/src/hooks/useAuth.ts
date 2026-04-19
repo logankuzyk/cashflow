@@ -1,10 +1,11 @@
-import { useEffect, useState, useCallback, createContext, useContext } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
+import { useEffect, useState, useCallback, createContext, useContext } from 'react';
+
 import { auth, googleProvider } from '@/lib/firebase';
 
 type AuthState = {
@@ -38,11 +39,11 @@ export function useAuthProvider(): AuthState {
   }, []);
 
   return {
-    user,
-    isLoading,
     isAuthenticated: !!user,
+    isLoading,
     signIn,
     signOut,
+    user,
   };
 }
 

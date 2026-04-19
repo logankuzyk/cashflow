@@ -10,16 +10,16 @@ type AmountDisplayProps = {
 };
 
 const sizeClasses = {
-  sm: 'text-sm',
-  md: 'text-base',
   lg: 'text-2xl',
+  md: 'text-base',
+  sm: 'text-sm',
 };
 
 export function AmountDisplay({
   amount,
-  currency = 'CAD',
   className,
   colorize = true,
+  currency = 'CAD',
   size = 'md',
 }: AmountDisplayProps) {
   return (
